@@ -23,7 +23,7 @@ export function CreateRoomForm() {
         </div>
       </div>
 
-      <form action={action} className="mt-4 grid gap-3 sm:grid-cols-[1.4fr_0.6fr_0.6fr_auto]">
+      <form action={action} className="mt-4 grid gap-3 sm:grid-cols-[1.3fr_0.5fr_0.5fr_0.6fr_auto]">
         <div>
           <label htmlFor="name" className="label">
             Nama room
@@ -54,6 +54,20 @@ export function CreateRoomForm() {
           />
         </div>
         <div>
+          <label htmlFor="questions_per_round" className="label">
+            Soal / ronde
+          </label>
+          <input
+            id="questions_per_round"
+            name="questions_per_round"
+            type="number"
+            min={1}
+            max={20}
+            defaultValue={1}
+            className="input"
+          />
+        </div>
+        <div>
           <label htmlFor="duration" className="label">
             Durasi (detik)
           </label>
@@ -62,8 +76,8 @@ export function CreateRoomForm() {
             name="duration"
             type="number"
             min={10}
-            max={3600}
-            defaultValue={60}
+            max={10800}
+            defaultValue={300}
             className="input"
           />
         </div>

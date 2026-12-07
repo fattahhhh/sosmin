@@ -30,7 +30,9 @@ import { readError } from "@/lib/errors";
 import {
   LEVELS,
   TYPE_LABEL,
+  type QuestionItemPayload,
   type QuestionPayload,
+  type QuestionType,
   type ReviewPayload,
   type RoomState,
 } from "@/lib/types";
@@ -59,8 +61,7 @@ export function PlayClient() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [essay, setEssay] = useState("");
+  const [answersById, setAnswersById] = useState<Record<string, string>>({});
   const reviewRound = useRef<string | null>(null);
 
   useEffect(() => {
@@ -189,9 +190,28 @@ export function PlayClient() {
   }, [roundId, roundStatus, serverTime]);
 
   useEffect(() => {
-    setSelected(null);
-    setEssay("");
+    setAnswersById({});
   }, [teamRoundId]);
+
+  const questionItems = useMemo<QuestionItemPayload[]>(() => {
+    if (!question) return [];
+    if (question.questions && question.questions.length > 0) {
+      return question.questions;
+    }
+    return [
+      {
+        round_question_id: "",
+        sequence: 1,
+        ...question.question,
+      },
+    ];
+  }, [question]);
+
+  function buildAnswerPayload(type: QuestionType, raw: string) {
+    if (type === "multiple_choice") return { option_label: raw };
+    if (type === "true_false") return { value: raw === "true" };
+    return { text: raw.trim() };
+  }
 
   async function chooseLevel(level: number) {
     if (!teamRoundId) return;
@@ -212,29 +232,44 @@ export function PlayClient() {
   }
 
   async function submitAnswer() {
-    if (!teamRoundId || !question) return;
-    const type = question.question.type;
+    if (!teamRoundId || !question || questionItems.length === 0) return;
 
-    let answerData: Record<string, unknown> | null = null;
-    if (type === "multiple_choice") {
-      if (!selected) {
-        setError("Pilih salah satu opsi terlebih dahulu.");
+    for (let idx = 0; idx < questionItems.length; idx += 1) {
+      const item = questionItems[idx];
+      const key = item.round_question_id || String(item.sequence);
+      const val = answersById[key] ?? "";
+      const prefix = questionItems.length > 1 ? `Soal #${item.sequence}: ` : "";
+      if (item.type === "multiple_choice") {
+        if (!val) {
+          setError(`${prefix}Pilih salah satu opsi terlebih dahulu.`);
+          return;
+        }
+      } else if (item.type === "true_false") {
+        if (!val) {
+          setError(`${prefix}Pilih Benar atau Salah.`);
+          return;
+        }
+      } else if (val.trim().length === 0) {
+        setError(`${prefix}Jawaban tidak boleh kosong.`);
         return;
       }
-      answerData = { option_label: selected };
-    } else if (type === "true_false") {
-      if (!selected) {
-        setError("Pilih Benar atau Salah.");
-        return;
-      }
-      answerData = { value: selected === "true" };
-    } else {
-      if (essay.trim().length === 0) {
-        setError("Jawaban tidak boleh kosong.");
-        return;
-      }
-      answerData = { text: essay.trim() };
     }
+
+    const answerData =
+      question.questions && question.questions.length > 0
+        ? {
+            answers: questionItems.map((item) => ({
+              round_question_id: item.round_question_id,
+              data: buildAnswerPayload(
+                item.type,
+                answersById[item.round_question_id] ?? "",
+              ),
+            })),
+          }
+        : buildAnswerPayload(
+            questionItems[0].type,
+            answersById[String(questionItems[0].sequence)] ?? "",
+          );
 
     setBusy("submit");
     setError(null);
@@ -341,11 +376,12 @@ export function PlayClient() {
         <AnswerPanel
           state={state}
           question={question}
+          items={questionItems}
           busy={busy}
-          selected={selected}
-          essay={essay}
-          onSelect={setSelected}
-          onEssay={setEssay}
+          answersById={answersById}
+          onChangeAnswer={(key, value) =>
+            setAnswersById((prev) => ({ ...prev, [key]: value }))
+          }
           onSubmit={() => void submitAnswer()}
         />
       ) : state.round?.status === "review" || state.round?.status === "finished" ? (
@@ -353,6 +389,7 @@ export function PlayClient() {
           state={state}
           review={review}
           question={question}
+          items={questionItems}
           roundEnded={state.round.status === "finished"}
         />
       ) : (
@@ -533,23 +570,20 @@ function LevelSelect({
 function AnswerPanel({
   state,
   question,
+  items,
   busy,
-  selected,
-  essay,
-  onSelect,
-  onEssay,
+  answersById,
+  onChangeAnswer,
   onSubmit,
 }: {
   state: RoomState;
   question: QuestionPayload | null;
+  items: QuestionItemPayload[];
   busy: string | null;
-  selected: string | null;
-  essay: string;
-  onSelect: (value: string) => void;
-  onEssay: (value: string) => void;
+  answersById: Record<string, string>;
+  onChangeAnswer: (key: string, value: string) => void;
   onSubmit: () => void;
 }) {
-  const type = question?.question.type;
   const isRep = state.me?.is_representative ?? false;
   const paused = state.room.status === "paused" || Boolean(state.round?.paused_at);
   const submitted = state.round?.has_submitted ?? false;
@@ -571,7 +605,7 @@ function AnswerPanel({
     );
   }
 
-  if (!question) {
+  if (!question || items.length === 0) {
     return (
       <div className="card grid place-items-center p-14">
         <Loader2 className="h-6 w-6 animate-spin text-brand-500" />
@@ -580,6 +614,8 @@ function AnswerPanel({
     );
   }
 
+  const totalPoints = items.reduce((sum, item) => sum + item.base_points, 0);
+
   return (
     <div className="grid gap-4 lg:grid-cols-[1.35fr_0.65fr]">
       <div className="card overflow-hidden">
@@ -587,8 +623,8 @@ function AnswerPanel({
           <div className="flex items-center gap-2">
             <RoundStatusPill status="answering" />
             <span className="text-xs text-ink-500">
-              Level {question.question.difficulty_level} ·{" "}
-              {formatNumber(question.question.base_points)} poin
+              Level {items[0].difficulty_level} · {items.length} soal ·{" "}
+              {formatNumber(totalPoints)} poin
             </span>
           </div>
           <Countdown
@@ -600,12 +636,129 @@ function AnswerPanel({
         </div>
 
         <div className="p-5 sm:p-6">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-400">
-            {TYPE_LABEL[question.question.type]}
-          </p>
-          <h1 className="mt-2 text-lg font-semibold leading-relaxed text-ink-950 sm:text-xl">
-            {question.question.text}
-          </h1>
+          <div className="space-y-6">
+            {items.map((item) => {
+              const key = item.round_question_id || String(item.sequence);
+              const value = answersById[key] ?? "";
+              return (
+                <div
+                  key={key}
+                  className={cn(
+                    items.length > 1 && "border-b border-line pb-6 last:border-0 last:pb-0",
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-400">
+                      {items.length > 1 ? `Soal #${item.sequence} · ` : ""}
+                      {TYPE_LABEL[item.type]}
+                    </p>
+                    <span className="text-xs font-semibold text-brand-500">
+                      {formatNumber(item.base_points)} poin
+                    </span>
+                  </div>
+                  <h1 className="mt-2 text-lg font-semibold leading-relaxed text-ink-950 sm:text-xl">
+                    {item.text}
+                  </h1>
+
+                  {!submitted && isRep && (
+                    <div className="mt-4">
+                      {item.type === "multiple_choice" && (
+                        <div className="grid gap-2.5">
+                          {item.options.map((option) => {
+                            const active = value === option.label;
+                            return (
+                              <button
+                                key={option.label}
+                                type="button"
+                                onClick={() => onChangeAnswer(key, option.label)}
+                                disabled={paused || busy === "submit"}
+                                className={cn(
+                                  "flex items-start gap-3 rounded-xl border px-4 py-3 text-left transition",
+                                  active
+                                    ? "border-brand-400 bg-brand-50"
+                                    : "border-line bg-surface hover:border-line-strong",
+                                )}
+                              >
+                                <span
+                                  className={cn(
+                                    "grid h-6 w-6 shrink-0 place-items-center rounded-md text-xs font-extrabold",
+                                    active
+                                      ? "bg-brand-500 text-white"
+                                      : "bg-surface-2 text-ink-600",
+                                  )}
+                                >
+                                  {option.label}
+                                </span>
+                                <span className="text-sm leading-relaxed text-ink-800">
+                                  {option.text}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {item.type === "true_false" && (
+                        <div className="grid grid-cols-2 gap-3">
+                          {[
+                            { value: "true", label: "Benar", icon: Check },
+                            { value: "false", label: "Salah", icon: XCircle },
+                          ].map((option) => {
+                            const active = value === option.value;
+                            return (
+                              <button
+                                key={option.value}
+                                type="button"
+                                onClick={() => onChangeAnswer(key, option.value)}
+                                disabled={paused || busy === "submit"}
+                                className={cn(
+                                  "rounded-xl border px-4 py-5 text-center transition",
+                                  active
+                                    ? "border-brand-400 bg-brand-50"
+                                    : "border-line bg-surface hover:border-line-strong",
+                                )}
+                              >
+                                <option.icon
+                                  className={cn(
+                                    "mx-auto h-6 w-6",
+                                    active ? "text-brand-500" : "text-ink-500",
+                                  )}
+                                />
+                                <span className="mt-2 block font-bold text-ink-950">
+                                  {option.label}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {(item.type === "essay" || item.type === "case_study") && (
+                        <div>
+                          <label htmlFor={`essay-${key}`} className="label">
+                            Jawaban tim
+                          </label>
+                          <textarea
+                            id={`essay-${key}`}
+                            value={value}
+                            onChange={(event) => onChangeAnswer(key, event.target.value)}
+                            disabled={paused || busy === "submit"}
+                            rows={6}
+                            maxLength={item.type === "essay" ? 5000 : 10000}
+                            placeholder="Tulis jawaban yang runtut: identifikasi masalah, langkah, dan justifikasi."
+                            className="input resize-y leading-relaxed"
+                          />
+                          <p className="mt-1.5 text-right text-[11px] text-ink-400">
+                            {value.length}/{item.type === "essay" ? 5000 : 10000}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
 
           {submitted ? (
             <div className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-6 text-center">
@@ -628,103 +781,11 @@ function AnswerPanel({
             </div>
           ) : (
             <div className="mt-6">
-              {type === "multiple_choice" && (
-                <div className="grid gap-2.5">
-                  {question.question.options.map((option) => {
-                    const active = selected === option.label;
-                    return (
-                      <button
-                        key={option.label}
-                        type="button"
-                        onClick={() => onSelect(option.label)}
-                        disabled={paused || busy === "submit"}
-                        className={cn(
-                          "flex items-start gap-3 rounded-xl border px-4 py-3 text-left transition",
-                          active
-                            ? "border-brand-400 bg-brand-50"
-                            : "border-line bg-surface hover:border-line-strong",
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            "grid h-6 w-6 shrink-0 place-items-center rounded-md text-xs font-extrabold",
-                            active
-                              ? "bg-brand-500 text-white"
-                              : "bg-surface-2 text-ink-600",
-                          )}
-                        >
-                          {option.label}
-                        </span>
-                        <span className="text-sm leading-relaxed text-ink-800">
-                          {option.text}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {type === "true_false" && (
-                <div className="grid grid-cols-2 gap-3">
-                  {[
-                    { value: "true", label: "Benar", icon: Check },
-                    { value: "false", label: "Salah", icon: XCircle },
-                  ].map((option) => {
-                    const active = selected === option.value;
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        onClick={() => onSelect(option.value)}
-                        disabled={paused || busy === "submit"}
-                        className={cn(
-                          "rounded-xl border px-4 py-5 text-center transition",
-                          active
-                            ? "border-brand-400 bg-brand-50"
-                            : "border-line bg-surface hover:border-line-strong",
-                        )}
-                      >
-                        <option.icon
-                          className={cn(
-                            "mx-auto h-6 w-6",
-                            active ? "text-brand-500" : "text-ink-500",
-                          )}
-                        />
-                        <span className="mt-2 block font-bold text-ink-950">
-                          {option.label}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {(type === "essay" || type === "case_study") && (
-                <div>
-                  <label htmlFor="essay" className="label">
-                    Jawaban tim
-                  </label>
-                  <textarea
-                    id="essay"
-                    value={essay}
-                    onChange={(event) => onEssay(event.target.value)}
-                    disabled={paused || busy === "submit"}
-                    rows={8}
-                    maxLength={type === "essay" ? 5000 : 10000}
-                    placeholder="Tulis jawaban yang runtut: identifikasi masalah, langkah, dan justifikasi."
-                    className="input resize-y leading-relaxed"
-                  />
-                  <p className="mt-1.5 text-right text-[11px] text-ink-400">
-                    {essay.length}/{type === "essay" ? 5000 : 10000}
-                  </p>
-                </div>
-              )}
-
               <button
                 type="button"
                 onClick={onSubmit}
                 disabled={paused || busy === "submit" || submitted}
-                className="btn-primary mt-4 w-full py-3"
+                className="btn-primary w-full py-3"
               >
                 {busy === "submit" ? (
                   <>
@@ -732,7 +793,10 @@ function AnswerPanel({
                   </>
                 ) : (
                   <>
-                    <Send className="h-4 w-4" /> Kirim jawaban final
+                    <Send className="h-4 w-4" />{" "}
+                    {items.length > 1
+                      ? `Kirim ${items.length} jawaban final`
+                      : "Kirim jawaban final"}
                   </>
                 )}
               </button>
@@ -785,11 +849,13 @@ function ReviewPanel({
   state,
   review,
   question,
+  items,
   roundEnded,
 }: {
   state: RoomState;
   review: ReviewPayload | null;
   question: QuestionPayload | null;
+  items: QuestionItemPayload[];
   roundEnded: boolean;
 }) {
   if (!review) {
@@ -829,14 +895,22 @@ function ReviewPanel({
           </div>
         </div>
 
-        {question && (
-          <div className="mt-5 rounded-xl border border-line bg-surface p-4">
-            <p className="text-[10px] uppercase tracking-wider text-ink-400">
-              Soal tim Anda · {TYPE_LABEL[question.question.type]}
-            </p>
-            <p className="mt-1.5 text-sm leading-relaxed text-ink-800">
-              {question.question.text}
-            </p>
+        {question && items.length > 0 && (
+          <div className="mt-5 space-y-2">
+            {items.map((item) => (
+              <div
+                key={item.round_question_id || item.sequence}
+                className="rounded-xl border border-line bg-surface p-4"
+              >
+                <p className="text-[10px] uppercase tracking-wider text-ink-400">
+                  {items.length > 1 ? `Soal #${item.sequence} tim Anda` : "Soal tim Anda"} ·{" "}
+                  {TYPE_LABEL[item.type]}
+                </p>
+                <p className="mt-1.5 text-sm leading-relaxed text-ink-800">
+                  {item.text}
+                </p>
+              </div>
+            ))}
           </div>
         )}
       </div>
@@ -844,6 +918,29 @@ function ReviewPanel({
       <div className="grid gap-3">
         {review.teams.map((team) => {
           const isMe = team.team_id === state.me?.team_id;
+          const teamItems =
+            team.items && team.items.length > 0
+              ? team.items
+              : team.question || team.answer
+                ? [
+                    {
+                      sequence: 1,
+                      round_question_id: "1",
+                      question: team.question,
+                      answer: team.answer,
+                      key: team.key,
+                    },
+                  ]
+                : [];
+          const totalScore = teamItems.reduce(
+            (sum, item) => sum + (item.answer?.score ?? 0),
+            0,
+          );
+          const totalMax = teamItems.reduce(
+            (sum, item) => sum + (item.answer?.max_points ?? item.question?.max_points ?? 0),
+            0,
+          );
+
           return (
             <div
               key={team.team_id}
@@ -867,46 +964,64 @@ function ReviewPanel({
                 <div className="flex items-center gap-2">
                   <TeamRoundPill status={team.status} />
                   <span className="font-mono text-sm font-extrabold text-brand-600">
-                    {team.answer?.score ?? 0}/{team.answer?.max_points ?? 0}
+                    {totalScore}/{totalMax}
                   </span>
                 </div>
               </div>
 
-              <div className="mt-3 grid gap-3 lg:grid-cols-2">
-                <div className="rounded-xl border border-line bg-surface p-3">
-                  <p className="text-[10px] uppercase tracking-wider text-ink-400">
-                    Jawaban tim
-                  </p>
-                  <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-ink-800">
-                    {formatAnswer(team.question?.type, team.answer?.data) ?? (
-                      <span className="text-ink-400">Tidak ada jawaban (timeout).</span>
+              <div className="mt-3 space-y-3">
+                {teamItems.map((item) => (
+                  <div key={item.round_question_id} className="space-y-2">
+                    {teamItems.length > 1 && (
+                      <div className="flex items-center justify-between text-xs font-semibold text-ink-600">
+                        <span>
+                          Soal #{item.sequence}
+                          {item.question ? ` · ${item.question.text}` : ""}
+                        </span>
+                        <span className="font-mono text-brand-600">
+                          {item.answer?.score ?? 0}/
+                          {item.answer?.max_points ?? item.question?.max_points ?? 0}
+                        </span>
+                      </div>
                     )}
-                  </p>
-                  {team.answer?.feedback && (
-                    <p className="mt-2 rounded-lg bg-surface px-2.5 py-1.5 text-xs text-ink-600">
-                      Catatan moderator: {team.answer.feedback}
-                    </p>
-                  )}
-                </div>
+                    <div className="grid gap-3 lg:grid-cols-2">
+                      <div className="rounded-xl border border-line bg-surface p-3">
+                        <p className="text-[10px] uppercase tracking-wider text-ink-400">
+                          Jawaban tim
+                        </p>
+                        <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-ink-800">
+                          {formatAnswer(item.question?.type, item.answer?.data) ?? (
+                            <span className="text-ink-400">Tidak ada jawaban (timeout).</span>
+                          )}
+                        </p>
+                        {item.answer?.feedback && (
+                          <p className="mt-2 rounded-lg bg-surface px-2.5 py-1.5 text-xs text-ink-600">
+                            Catatan moderator: {item.answer.feedback}
+                          </p>
+                        )}
+                      </div>
 
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-                  <p className="text-[10px] uppercase tracking-wider text-emerald-600">
-                    Kunci & pembahasan
-                  </p>
-                  <p className="mt-1 text-sm leading-relaxed text-ink-800">
-                    {formatKey(team.question?.type, team.key?.answer_data)}
-                  </p>
-                  {team.key?.explanation && (
-                    <p className="mt-2 text-xs leading-relaxed text-ink-500">
-                      {team.key.explanation}
-                    </p>
-                  )}
-                  {team.key?.source_reference && (
-                    <p className="mt-1 text-[11px] text-ink-400">
-                      Sumber: {team.key.source_reference}
-                    </p>
-                  )}
-                </div>
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                        <p className="text-[10px] uppercase tracking-wider text-emerald-600">
+                          Kunci & pembahasan
+                        </p>
+                        <p className="mt-1 text-sm leading-relaxed text-ink-800">
+                          {formatKey(item.question?.type, item.key?.answer_data)}
+                        </p>
+                        {item.key?.explanation && (
+                          <p className="mt-2 text-xs leading-relaxed text-ink-500">
+                            {item.key.explanation}
+                          </p>
+                        )}
+                        {item.key?.source_reference && (
+                          <p className="mt-1 text-[11px] text-ink-400">
+                            Sumber: {item.key.source_reference}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           );

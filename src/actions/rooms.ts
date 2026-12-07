@@ -16,7 +16,8 @@ export async function createRoomAction(
 ): Promise<RoomActionState> {
   const name = String(formData.get("name") ?? "").trim();
   const maxTeams = Number(formData.get("max_teams") ?? 8);
-  const duration = Number(formData.get("duration") ?? 60);
+  const duration = Number(formData.get("duration") ?? 300);
+  const questionsPerRound = Number(formData.get("questions_per_round") ?? 1);
 
   if (name.length < 3) {
     return { error: "Nama room minimal 3 karakter." };
@@ -24,8 +25,11 @@ export async function createRoomAction(
   if (!Number.isFinite(maxTeams) || maxTeams < 2 || maxTeams > 20) {
     return { error: "Jumlah tim harus 2–20." };
   }
-  if (!Number.isFinite(duration) || duration < 10 || duration > 3600) {
-    return { error: "Durasi harus 10–3600 detik." };
+  if (!Number.isFinite(duration) || duration < 10 || duration > 10800) {
+    return { error: "Durasi harus 10–10800 detik." };
+  }
+  if (!Number.isFinite(questionsPerRound) || questionsPerRound < 1 || questionsPerRound > 20) {
+    return { error: "Jumlah soal per ronde harus 1–20." };
   }
 
   const supabase = await createClient();
@@ -33,6 +37,7 @@ export async function createRoomAction(
     p_name: name,
     p_max_teams: maxTeams,
     p_duration: duration,
+    p_questions_per_round: questionsPerRound,
   });
 
   if (error) return { error: readError(error) };
@@ -52,7 +57,8 @@ export async function updateRoomAction(
   const roomId = String(formData.get("room_id") ?? "");
   const name = String(formData.get("name") ?? "").trim();
   const maxTeams = Number(formData.get("max_teams") ?? 8);
-  const duration = Number(formData.get("duration") ?? 60);
+  const duration = Number(formData.get("duration") ?? 300);
+  const questionsPerRound = Number(formData.get("questions_per_round") ?? 1);
 
   const supabase = await createClient();
   const { error } = await supabase.rpc("update_room", {
@@ -60,6 +66,7 @@ export async function updateRoomAction(
     p_name: name,
     p_max_teams: maxTeams,
     p_duration: duration,
+    p_questions_per_round: questionsPerRound,
   });
 
   if (error) return { error: readError(error) };

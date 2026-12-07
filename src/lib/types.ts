@@ -49,6 +49,7 @@ export type RoomState = {
     max_teams: number;
     current_round_number: number;
     duration_seconds: number;
+    questions_per_round?: number;
     expires_at: string;
   };
   me: {
@@ -76,6 +77,17 @@ export type RoomState = {
   leaderboard: LeaderboardRow[];
 };
 
+export type QuestionItemPayload = {
+  round_question_id: string;
+  sequence: number;
+  id: string;
+  text: string;
+  type: QuestionType;
+  difficulty_level: number;
+  base_points: number;
+  options: QuestionOption[];
+};
+
 export type QuestionPayload = {
   team_round_id: string;
   round_id: string;
@@ -87,15 +99,14 @@ export type QuestionPayload = {
     base_points: number;
     options: QuestionOption[];
   };
+  questions?: QuestionItemPayload[];
   server_time: string;
   ends_at: string | null;
 };
 
-export type ReviewTeam = {
-  team_id: string;
-  team_name: string;
-  level: number | null;
-  status: TeamRoundStatus;
+export type ReviewItem = {
+  sequence: number;
+  round_question_id: string;
   question: {
     id: string;
     text: string;
@@ -119,6 +130,17 @@ export type ReviewTeam = {
     rubric: unknown;
     grading_notes: string | null;
   } | null;
+};
+
+export type ReviewTeam = {
+  team_id: string;
+  team_name: string;
+  level: number | null;
+  status: TeamRoundStatus;
+  question: ReviewItem["question"];
+  answer: ReviewItem["answer"];
+  key: ReviewItem["key"];
+  items?: ReviewItem[];
 };
 
 export type ReviewPayload = {
