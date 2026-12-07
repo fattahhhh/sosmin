@@ -1,10 +1,9 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useCallback, useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
   CheckCircle2,
-  Filter,
   Loader2,
   Pencil,
   Plus,
@@ -72,10 +71,10 @@ export function QuestionsManager({
     ),
   };
 
-  function closeEditor() {
+  const closeEditor = useCallback(() => {
     setEditing(null);
     setCreating(false);
-  }
+  }, []);
 
   return (
     <div>
@@ -110,9 +109,8 @@ export function QuestionsManager({
         <Stat label="Level 3–4" value={`${stats.perLevel[2]} / ${stats.perLevel[3]}`} />
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[1fr_430px]">
-        <div className="space-y-3">
-          <div className="card p-3">
+      <div className="space-y-3">
+        <div className="card p-3">
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-[180px] flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
@@ -240,30 +238,16 @@ export function QuestionsManager({
               })}
             </div>
           )}
-        </div>
-
-        <div className="lg:sticky lg:top-4 lg:self-start">
-          {editing || creating ? (
-            <QuestionEditor
-              key={editing?.id ?? "new"}
-              initial={editing ?? undefined}
-              categories={categories}
-              onClose={closeEditor}
-            />
-          ) : (
-            <div className="card p-6 text-center">
-              <Filter className="mx-auto h-7 w-7 text-ink-400" />
-              <p className="mt-2 text-sm font-semibold text-ink-950">
-                Pilih soal untuk diedit
-              </p>
-              <p className="mt-1 text-xs leading-relaxed text-ink-500">
-                Atau buat soal baru. Kunci jawaban disimpan di tabel privat dan
-                hanya dikirim ke peserta lewat RPC pada tahap review.
-              </p>
-            </div>
-          )}
-        </div>
       </div>
+
+      {(editing || creating) && (
+        <QuestionEditor
+          key={editing?.id ?? "new"}
+          initial={editing ?? undefined}
+          categories={categories}
+          onClose={closeEditor}
+        />
+      )}
     </div>
   );
 }
@@ -302,24 +286,55 @@ function QuestionEditor({
     ? (answer.expected_keywords as string[]).join(", ")
     : "";
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [onClose]);
+
   return (
-    <div className="card p-4 sm:p-5">
-      <div className="mb-4 flex items-start justify-between gap-2">
-        <div>
-          <h2 className="font-bold text-ink-950">
-            {initial ? "Edit soal" : "Soal baru"}
-          </h2>
-          <p className="text-xs text-ink-500">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink-950/40 p-3 backdrop-blur-sm sm:p-6"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="question-editor-title"
+        className="card flex max-h-[calc(100dvh-1.5rem)] w-full max-w-xl flex-col overflow-hidden p-0 shadow-[0_36px_90px_-36px_rgba(23,23,23,0.55)] sm:max-h-[calc(100dvh-3rem)]"
+      >
+        <div className="flex shrink-0 items-start justify-between gap-2 border-b border-line px-4 py-3.5 sm:px-5">
+          <div className="min-w-0">
+            <h2 id="question-editor-title" className="font-bold text-ink-950">
+              {initial ? "Edit soal" : "Soal baru"}
+            </h2>
+          <p className="truncate text-xs text-ink-500">
             {initial ? initial.question_text.slice(0, 48) + "..." : "Isi detail dan kunci jawaban."}
           </p>
         </div>
-        <button type="button" onClick={onClose} className="btn-ghost btn-sm">
+        <button
+          type="button"
+          onClick={onClose}
+          className="btn-ghost btn-sm shrink-0"
+          aria-label="Tutup editor"
+        >
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
 
-      <form action={action} className="space-y-3.5">
+      <form action={action} className="flex min-h-0 flex-1 flex-col">
         <input type="hidden" name="question_id" value={initial?.id ?? ""} />
+
+        <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
 
         <div>
           <label className="label">Kategori</label>
@@ -511,26 +526,31 @@ function QuestionEditor({
           />
         </div>
 
-        {state?.error && (
-          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-            {state.error}
-          </div>
-        )}
-        {state?.success && (
-          <div className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
-            <CheckCircle2 className="h-3.5 w-3.5" /> {state.success}
-          </div>
-        )}
+        </div>
 
-        <button type="submit" className="btn-primary w-full" disabled={pending}>
-          {pending ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <CheckCircle2 className="h-4 w-4" />
+        <div className="shrink-0 space-y-2.5 border-t border-line bg-white px-4 py-3 sm:px-5">
+          {state?.error && (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              {state.error}
+            </div>
           )}
-          {initial ? "Simpan perubahan" : "Simpan soal"}
-        </button>
-      </form>
+          {state?.success && (
+            <div className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+              <CheckCircle2 className="h-3.5 w-3.5" /> {state.success}
+            </div>
+          )}
+
+          <button type="submit" className="btn-primary w-full" disabled={pending}>
+            {pending ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <CheckCircle2 className="h-4 w-4" />
+            )}
+            {initial ? "Simpan perubahan" : "Simpan soal"}
+          </button>
+        </div>
+        </form>
+      </div>
     </div>
   );
 }
