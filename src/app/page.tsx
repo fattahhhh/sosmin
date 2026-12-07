@@ -121,10 +121,16 @@ export default function HomePage() {
 
           {!isSupabaseConfigured && (
             <div className="mx-auto mt-8 max-w-2xl rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm text-amber-800">
-              <strong>Mode setup.</strong> Supabase belum dikonfigurasi. Salin{" "}
-              <code className="mx-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs">.env.example</code>
-              menjadi <code className="text-xs">.env.local</code>, isi kredensial, lalu jalankan
-              migration di folder <code className="text-xs">supabase/migrations</code>.
+              <strong>Mode setup.</strong> Supabase belum dikonfigurasi. Isi{" "}
+              <code className="mx-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs">
+                NEXT_PUBLIC_SUPABASE_URL
+              </code>
+              dan{" "}
+              <code className="mx-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs">
+                NEXT_PUBLIC_SUPABASE_ANON_KEY
+              </code>
+              — lokal lewat <code className="text-xs">.env.local</code>, di Vercel lewat
+              Project Settings → Environment Variables, lalu <strong>redeploy</strong>.
             </div>
           )}
         </div>
