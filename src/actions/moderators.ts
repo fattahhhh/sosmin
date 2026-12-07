@@ -75,25 +75,47 @@ export async function createModeratorAction(
   return { success: `Akun ${email} berhasil dibuat.` };
 }
 
-export async function toggleModeratorAction(formData: FormData) {
+export async function deleteModeratorAction(
+  _prev: ManageState,
+  formData: FormData,
+): Promise<ManageState> {
+  let currentUser: Awaited<ReturnType<typeof requireSuperAdmin>>;
   try {
-    await requireSuperAdmin();
-  } catch {
-    return;
+    currentUser = await requireSuperAdmin();
+  } catch (error) {
+    return { error: readError(error) };
   }
-  const id = String(formData.get("profile_id") ?? "");
-  const next = String(formData.get("is_active") ?? "false") === "true";
-  if (!id) return;
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (user?.id === id) return;
+  const id = String(formData.get("profile_id") ?? "").trim();
+  if (!id) return { error: "ID staf tidak valid." };
+  if (currentUser.id === id) {
+    return { error: "Anda tidak dapat menghapus akun Anda sendiri." };
+  }
 
   const admin = createAdminClient();
-  await admin.from("profiles").update({ is_active: next }).eq("id", id);
+
+  const { count: roomCount, error: roomCheckError } = await admin
+    .from("rooms")
+    .select("id", { count: "exact", head: true })
+    .eq("host_id", id);
+
+  if (roomCheckError) {
+    return { error: readError(roomCheckError) };
+  }
+
+  if ((roomCount ?? 0) > 0) {
+    return {
+      error: `Akun tidak dapat dihapus karena masih menjadi host di ${roomCount} room. Hapus room miliknya terlebih dahulu di Kelola room.`,
+    };
+  }
+
+  const { error } = await admin.auth.admin.deleteUser(id);
+  if (error) {
+    return { error: readError(error) };
+  }
+
   revalidatePath("/admin/moderators");
+  return { success: "Akun staf berhasil dihapus." };
 }
 
 export async function updateModeratorRoleAction(formData: FormData) {

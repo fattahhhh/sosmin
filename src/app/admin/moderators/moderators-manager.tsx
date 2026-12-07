@@ -1,18 +1,20 @@
 "use client";
 
 import { useActionState } from "react";
+import { useFormStatus } from "react-dom";
 import {
+  AlertCircle,
   CheckCircle2,
   Crown,
   Loader2,
-  Power,
   ShieldCheck,
+  Trash2,
   UserPlus,
   UsersRound,
 } from "lucide-react";
 import {
   createModeratorAction,
-  toggleModeratorAction,
+  deleteModeratorAction,
   updateModeratorRoleAction,
 } from "@/actions/moderators";
 import type { ManageState } from "@/actions/questions";
@@ -34,6 +36,10 @@ export function ModeratorsManager({
   rows: StaffRow[];
   currentUserId: string;
 }) {
+  const [deleteState, deleteAction] = useActionState<ManageState, FormData>(
+    deleteModeratorAction,
+    null,
+  );
   const activeCount = rows.filter((row) => row.is_active).length;
 
   return (
@@ -46,9 +52,22 @@ export function ModeratorsManager({
           Akun staf
         </h1>
         <p className="mt-1 text-sm text-ink-500">
-          Kelola moderator dan Super Admin. Akun nonaktif tidak dapat login.
+          Kelola moderator dan Super Admin. Akun yang dihapus tidak dapat dipulihkan.
         </p>
       </div>
+
+      {deleteState?.error && (
+        <div className="mb-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{deleteState.error}</span>
+        </div>
+      )}
+      {deleteState?.success && (
+        <div className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-700">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{deleteState.success}</span>
+        </div>
+      )}
 
       <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-3">
         <Stat label="Total akun" value={String(rows.length)} />
@@ -120,25 +139,20 @@ export function ModeratorsManager({
                   </select>
                 </form>
 
-                <form action={toggleModeratorAction}>
+                <form
+                  action={deleteAction}
+                  onSubmit={(event) => {
+                    if (
+                      !window.confirm(
+                        `Hapus akun staf "${row.full_name}" (${row.email})? Akun yang dihapus tidak dapat dipulihkan.`,
+                      )
+                    ) {
+                      event.preventDefault();
+                    }
+                  }}
+                >
                   <input type="hidden" name="profile_id" value={row.id} />
-                  <input
-                    type="hidden"
-                    name="is_active"
-                    value={String(!row.is_active)}
-                  />
-                  <button
-                    type="submit"
-                    disabled={row.id === currentUserId}
-                    className={cn(
-                      "btn-sm",
-                      row.is_active ? "btn-ghost text-rose-600" : "btn-secondary",
-                    )}
-                    title={row.is_active ? "Nonaktifkan akun" : "Aktifkan akun"}
-                  >
-                    <Power className="h-3.5 w-3.5" />
-                    {row.is_active ? "Nonaktifkan" : "Aktifkan"}
-                  </button>
+                  <DeleteStaffButton disabled={row.id === currentUserId} />
                 </form>
               </div>
             </div>
@@ -240,6 +254,30 @@ function CreateStaffForm() {
         </button>
       </form>
     </div>
+  );
+}
+
+function DeleteStaffButton({ disabled }: { disabled?: boolean }) {
+  const { pending } = useFormStatus();
+
+  return (
+    <button
+      type="submit"
+      disabled={pending || disabled}
+      className="btn-danger btn-sm"
+      title={
+        disabled && !pending
+          ? "Tidak dapat menghapus akun Anda sendiri"
+          : "Hapus akun staf"
+      }
+    >
+      {pending ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      ) : (
+        <Trash2 className="h-3.5 w-3.5" />
+      )}
+      {pending ? "Menghapus…" : "Hapus"}
+    </button>
   );
 }
 
