@@ -1,17 +1,33 @@
 "use client";
 
-import { useActionState, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useActionState,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Loader2,
   Pencil,
   Plus,
   Power,
   Search,
+  Trash2,
   X,
 } from "lucide-react";
-import { saveQuestionAction, toggleQuestionAction, type ManageState } from "@/actions/questions";
+import {
+  bulkCreateQuestionsAction,
+  saveQuestionAction,
+  toggleQuestionAction,
+  type ManageState,
+} from "@/actions/questions";
 import {
   LEVELS,
   TYPE_LABEL,
@@ -240,52 +256,109 @@ export function QuestionsManager({
           )}
       </div>
 
-      {(editing || creating) && (
+      {editing && (
         <QuestionEditor
-          key={editing?.id ?? "new"}
-          initial={editing ?? undefined}
+          key={editing.id}
+          initial={editing}
           categories={categories}
           onClose={closeEditor}
         />
+      )}
+
+      {creating && (
+        <BulkQuestionModal categories={categories} onClose={closeEditor} />
       )}
     </div>
   );
 }
 
-function QuestionEditor({
-  initial,
-  categories,
-  onClose,
-}: {
-  initial?: QuestionListItem;
-  categories: Category[];
-  onClose: () => void;
-}) {
-  const [state, action, pending] = useActionState<ManageState, FormData>(
-    saveQuestionAction,
-    null,
-  );
+type OptionLabel = "A" | "B" | "C" | "D" | "E";
+const OPTION_LABELS: OptionLabel[] = ["A", "B", "C", "D", "E"];
 
-  const key = normalizeKey(initial?.question_answer_keys ?? null);
+type QuestionDraft = {
+  uid: string;
+  category_id: string;
+  question_text: string;
+  question_type: QuestionType;
+  difficulty_level: number;
+  base_points: number;
+  options: Record<OptionLabel, string>;
+  correct_label: string;
+  tf_correct: "true" | "false";
+  sample_answer: string;
+  expected_keywords: string;
+  rubric_json: string;
+  explanation: string;
+  source_reference: string;
+};
+
+let draftSeq = 0;
+function nextDraftUid() {
+  draftSeq += 1;
+  return `draft-${draftSeq}`;
+}
+
+function createEmptyDraft(
+  categoryId: string,
+  template?: Pick<
+    QuestionDraft,
+    "category_id" | "question_type" | "difficulty_level" | "base_points"
+  >,
+): QuestionDraft {
+  return {
+    uid: nextDraftUid(),
+    category_id: template?.category_id ?? categoryId,
+    question_text: "",
+    question_type: template?.question_type ?? "multiple_choice",
+    difficulty_level: template?.difficulty_level ?? 1,
+    base_points: template?.base_points ?? LEVELS[0].points,
+    options: { A: "", B: "", C: "", D: "", E: "" },
+    correct_label: "A",
+    tf_correct: "true",
+    sample_answer: "",
+    expected_keywords: "",
+    rubric_json: "",
+    explanation: "",
+    source_reference: "",
+  };
+}
+
+function draftFromQuestion(item: QuestionListItem): QuestionDraft {
+  const key = normalizeKey(item.question_answer_keys ?? null);
   const answer = (key?.answer_data ?? {}) as Record<string, unknown>;
-  const options = [...(initial?.question_options ?? [])].sort(
+  const sortedOptions = [...(item.question_options ?? [])].sort(
     (a, b) => a.sort_order - b.sort_order,
   );
-  const optionText = (label: string) =>
-    options.find((option) => option.option_label === label)?.option_text ?? "";
+  const optionText = (label: OptionLabel) =>
+    sortedOptions.find((option) => option.option_label === label)?.option_text ?? "";
 
-  const [type, setType] = useState<QuestionType>(
-    initial?.question_type ?? "multiple_choice",
-  );
-  const [level, setLevel] = useState(initial?.difficulty_level ?? 1);
-  const [points, setPoints] = useState(
-    initial?.base_points ?? LEVELS[0].points,
-  );
+  return {
+    uid: item.id,
+    category_id: item.category_id,
+    question_text: item.question_text,
+    question_type: item.question_type,
+    difficulty_level: item.difficulty_level,
+    base_points: item.base_points,
+    options: {
+      A: optionText("A"),
+      B: optionText("B"),
+      C: optionText("C"),
+      D: optionText("D"),
+      E: optionText("E"),
+    },
+    correct_label: String(answer.option_label ?? "A").toUpperCase(),
+    tf_correct: answer.value === false ? "false" : "true",
+    sample_answer: typeof answer.sample_answer === "string" ? answer.sample_answer : "",
+    expected_keywords: Array.isArray(answer.expected_keywords)
+      ? (answer.expected_keywords as string[]).join(", ")
+      : "",
+    rubric_json: key?.rubric ? JSON.stringify(key.rubric, null, 2) : "",
+    explanation: key?.explanation ?? "",
+    source_reference: key?.source_reference ?? "",
+  };
+}
 
-  const keywords = Array.isArray(answer.expected_keywords)
-    ? (answer.expected_keywords as string[]).join(", ")
-    : "";
-
+function useModalEffects(onClose: () => void) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -298,6 +371,24 @@ function QuestionEditor({
       document.body.style.overflow = previousOverflow;
     };
   }, [onClose]);
+}
+
+function ModalShell({
+  title,
+  subtitle,
+  badge,
+  maxWidthClass = "max-w-xl",
+  onClose,
+  children,
+}: {
+  title: string;
+  subtitle: string;
+  badge?: string;
+  maxWidthClass?: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  useModalEffects(onClose);
 
   return (
     <div
@@ -310,222 +401,76 @@ function QuestionEditor({
         role="dialog"
         aria-modal="true"
         aria-labelledby="question-editor-title"
-        className="card flex max-h-[calc(100dvh-1.5rem)] w-full max-w-xl flex-col overflow-hidden p-0 shadow-[0_36px_90px_-36px_rgba(23,23,23,0.55)] sm:max-h-[calc(100dvh-3rem)]"
+        className={cn(
+          "card flex max-h-[calc(100dvh-1.5rem)] w-full flex-col overflow-hidden p-0 shadow-[0_36px_90px_-36px_rgba(23,23,23,0.55)] sm:max-h-[calc(100dvh-3rem)]",
+          maxWidthClass,
+        )}
       >
         <div className="flex shrink-0 items-start justify-between gap-2 border-b border-line px-4 py-3.5 sm:px-5">
           <div className="min-w-0">
-            <h2 id="question-editor-title" className="font-bold text-ink-950">
-              {initial ? "Edit soal" : "Soal baru"}
-            </h2>
-          <p className="truncate text-xs text-ink-500">
-            {initial ? initial.question_text.slice(0, 48) + "..." : "Isi detail dan kunci jawaban."}
-          </p>
+            <div className="flex items-center gap-2">
+              <h2 id="question-editor-title" className="font-bold text-ink-950">
+                {title}
+              </h2>
+              {badge && (
+                <span className="badge border-brand-200 bg-brand-50 text-brand-600">
+                  {badge}
+                </span>
+              )}
+            </div>
+            <p className="truncate text-xs text-ink-500">{subtitle}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-ghost btn-sm shrink-0"
+            aria-label="Tutup editor"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="btn-ghost btn-sm shrink-0"
-          aria-label="Tutup editor"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
-      </div>
 
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function QuestionEditor({
+  initial,
+  categories,
+  onClose,
+}: {
+  initial: QuestionListItem;
+  categories: Category[];
+  onClose: () => void;
+}) {
+  const [state, action, pending] = useActionState<ManageState, FormData>(
+    saveQuestionAction,
+    null,
+  );
+  const [draft, setDraft] = useState<QuestionDraft>(() => draftFromQuestion(initial));
+
+  const patchDraft = (patch: Partial<QuestionDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+  };
+
+  return (
+    <ModalShell
+      title="Edit soal"
+      subtitle={`${initial.question_text.slice(0, 48)}...`}
+      onClose={onClose}
+    >
       <form action={action} className="flex min-h-0 flex-1 flex-col">
-        <input type="hidden" name="question_id" value={initial?.id ?? ""} />
+        <input type="hidden" name="question_id" value={initial.id} />
 
         <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
-
-        <div>
-          <label className="label">Kategori</label>
-          <select
-            name="category_id"
-            defaultValue={initial?.category_id ?? categories[0]?.id ?? ""}
-            className="input"
-            required
-          >
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-                {category.is_active ? "" : " (arsip)"}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label className="label">Teks soal</label>
-          <textarea
-            name="question_text"
-            defaultValue={initial?.question_text ?? ""}
-            rows={4}
-            maxLength={5000}
-            required
-            minLength={5}
-            className="input resize-y"
-            placeholder="Tulis pertanyaan yang jelas dan tidak ambigu..."
+          <QuestionFields
+            draft={draft}
+            categories={categories}
+            onChange={patchDraft}
+            withNames
           />
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="label">Tipe</label>
-            <select
-              name="question_type"
-              value={type}
-              onChange={(event) => setType(event.target.value as QuestionType)}
-              className="input"
-            >
-              {Object.entries(TYPE_LABEL).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="label">Level</label>
-            <select
-              name="difficulty_level"
-              value={level}
-              onChange={(event) => {
-                const next = Number(event.target.value);
-                setLevel(next);
-                setPoints(LEVELS.find((item) => item.level === next)?.points ?? 100);
-              }}
-              className="input"
-            >
-              {LEVELS.map((item) => (
-                <option key={item.level} value={item.level}>
-                  {item.level} · {item.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div>
-          <label className="label">Poin dasar / maksimum</label>
-          <input
-            name="base_points"
-            type="number"
-            min={0}
-            max={10000}
-            value={points}
-            onChange={(event) => setPoints(Number(event.target.value))}
-            className="input"
-            required
-          />
-        </div>
-
-        {type === "multiple_choice" && (
-          <div className="rounded-xl border border-line bg-surface p-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-500">
-              Opsi jawaban
-            </p>
-            <div className="mt-2 space-y-2">
-              {["A", "B", "C", "D", "E"].map((label) => (
-                <div key={label} className="flex items-center gap-2">
-                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-surface-2 text-[11px] font-bold text-ink-600">
-                    {label}
-                  </span>
-                  <input
-                    name={`option_${label}`}
-                    defaultValue={optionText(label)}
-                    className="input py-1.5 text-sm"
-                    placeholder={`Opsi ${label}${label === "E" ? " (opsional)" : ""}`}
-                  />
-                </div>
-              ))}
-            </div>
-            <div className="mt-3">
-              <label className="label text-[10px]">Jawaban benar</label>
-              <select
-                name="correct_label"
-                defaultValue={String(answer.option_label ?? "A").toUpperCase()}
-                className="input py-1.5 text-sm"
-              >
-                {["A", "B", "C", "D", "E"].map((label) => (
-                  <option key={label} value={label}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        )}
-
-        {type === "true_false" && (
-          <div>
-            <label className="label">Jawaban benar</label>
-            <select
-              name="tf_correct"
-              defaultValue={answer.value === false ? "false" : "true"}
-              className="input"
-            >
-              <option value="true">Benar</option>
-              <option value="false">Salah</option>
-            </select>
-          </div>
-        )}
-
-        {(type === "essay" || type === "case_study") && (
-          <div className="space-y-3 rounded-xl border border-line bg-surface p-3">
-            <div>
-              <label className="label text-[10px]">Contoh jawaban ideal</label>
-              <textarea
-                name="sample_answer"
-                defaultValue={
-                  typeof answer.sample_answer === "string" ? answer.sample_answer : ""
-                }
-                rows={3}
-                className="input resize-y text-sm"
-              />
-            </div>
-            <div>
-              <label className="label text-[10px]">
-                Kata kunci (pisahkan dengan koma)
-              </label>
-              <input
-                name="expected_keywords"
-                defaultValue={keywords}
-                className="input py-1.5 text-sm"
-                placeholder="langkah, bukti, evaluasi"
-              />
-            </div>
-            <div>
-              <label className="label text-[10px]">Rubrik JSON (opsional)</label>
-              <textarea
-                name="rubric_json"
-                defaultValue={key?.rubric ? JSON.stringify(key.rubric, null, 2) : ""}
-                rows={4}
-                className="input resize-y font-mono text-[11px]"
-                placeholder='{"criteria":[{"key":"masalah","label":"Identifikasi","max":40}]}'
-              />
-            </div>
-          </div>
-        )}
-
-        <div>
-          <label className="label">Penjelasan / pembahasan</label>
-          <textarea
-            name="explanation"
-            defaultValue={key?.explanation ?? ""}
-            rows={2}
-            className="input resize-y text-sm"
-          />
-        </div>
-
-        <div>
-          <label className="label">Referensi sumber</label>
-          <input
-            name="source_reference"
-            defaultValue={key?.source_reference ?? ""}
-            className="input py-1.5 text-sm"
-            placeholder="Contoh: SOP Keuangan §4.2"
-          />
-        </div>
-
         </div>
 
         <div className="shrink-0 space-y-2.5 border-t border-line bg-white px-4 py-3 sm:px-5">
@@ -546,12 +491,396 @@ function QuestionEditor({
             ) : (
               <CheckCircle2 className="h-4 w-4" />
             )}
-            {initial ? "Simpan perubahan" : "Simpan soal"}
+            Simpan perubahan
           </button>
         </div>
-        </form>
+      </form>
+    </ModalShell>
+  );
+}
+
+function BulkQuestionModal({
+  categories,
+  onClose,
+}: {
+  categories: Category[];
+  onClose: () => void;
+}) {
+  const [state, action, pending] = useActionState<ManageState, FormData>(
+    bulkCreateQuestionsAction,
+    null,
+  );
+  const defaultCategoryId = categories[0]?.id ?? "";
+  const [drafts, setDrafts] = useState<QuestionDraft[]>(() => [
+    createEmptyDraft(defaultCategoryId),
+  ]);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (state?.success) {
+      setDrafts([createEmptyDraft(defaultCategoryId)]);
+      setCollapsed({});
+    }
+  }, [state?.success, defaultCategoryId]);
+
+  const addDraft = () => {
+    if (drafts.length >= 50) return;
+    const last = drafts[drafts.length - 1];
+    const next = createEmptyDraft(defaultCategoryId, last);
+    setDrafts((prev) => [...prev, next]);
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollTo({
+        top: scrollRef.current.scrollHeight,
+        behavior: "smooth",
+      });
+    });
+  };
+
+  const removeDraft = (uid: string) => {
+    if (drafts.length <= 1) return;
+    setDrafts((prev) => prev.filter((item) => item.uid !== uid));
+  };
+
+  const updateDraft = (uid: string, patch: Partial<QuestionDraft>) => {
+    setDrafts((prev) =>
+      prev.map((item) => (item.uid === uid ? { ...item, ...patch } : item)),
+    );
+  };
+
+  const toggleCollapse = (uid: string) => {
+    setCollapsed((prev) => ({ ...prev, [uid]: !prev[uid] }));
+  };
+
+  return (
+    <ModalShell
+      title="Soal baru"
+      subtitle="Isi satu atau beberapa soal sekaligus sebelum disimpan."
+      badge={`${drafts.length} soal`}
+      maxWidthClass="max-w-2xl"
+      onClose={onClose}
+    >
+      <form action={action} className="flex min-h-0 flex-1 flex-col">
+        <input type="hidden" name="items" value={JSON.stringify(drafts)} />
+
+        <div
+          ref={scrollRef}
+          className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5"
+        >
+          {drafts.map((draft, index) => {
+            const isCollapsed = Boolean(collapsed[draft.uid]);
+            const levelInfo = LEVELS.find((item) => item.level === draft.difficulty_level);
+            return (
+              <div
+                key={draft.uid}
+                className="rounded-xl border border-line bg-surface/60 p-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => toggleCollapse(draft.uid)}
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                  >
+                    <span className="badge border-line bg-white font-mono text-ink-700">
+                      #{index + 1}
+                    </span>
+                    <span className="truncate text-xs font-semibold text-ink-800">
+                      {draft.question_text.trim()
+                        ? draft.question_text.trim()
+                        : `${TYPE_LABEL[draft.question_type]} · L${draft.difficulty_level} ${levelInfo?.name ?? ""}`}
+                    </span>
+                    {isCollapsed ? (
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink-400" />
+                    ) : (
+                      <ChevronUp className="h-3.5 w-3.5 shrink-0 text-ink-400" />
+                    )}
+                  </button>
+
+                  {drafts.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeDraft(draft.uid)}
+                      className="btn-ghost btn-sm shrink-0 text-rose-600"
+                      title={`Hapus soal #${index + 1}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {!isCollapsed && (
+                  <div className="mt-3 space-y-3.5 border-t border-line pt-3">
+                    <QuestionFields
+                      draft={draft}
+                      categories={categories}
+                      onChange={(patch) => updateDraft(draft.uid, patch)}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="shrink-0 space-y-2.5 border-t border-line bg-white px-4 py-3 sm:px-5">
+          {state?.error && (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              {state.error}
+            </div>
+          )}
+          {state?.success && (
+            <div className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+              <CheckCircle2 className="h-3.5 w-3.5" /> {state.success}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={addDraft}
+              disabled={pending || drafts.length >= 50}
+              className="btn-secondary flex-1 sm:flex-none"
+            >
+              <Plus className="h-4 w-4" />
+              Tambah soal
+            </button>
+            <button type="submit" className="btn-primary flex-1" disabled={pending}>
+              {pending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4" />
+              )}
+              {drafts.length === 1 ? "Simpan soal" : `Simpan ${drafts.length} soal`}
+            </button>
+          </div>
+        </div>
+      </form>
+    </ModalShell>
+  );
+}
+
+function QuestionFields({
+  draft,
+  categories,
+  onChange,
+  withNames = false,
+}: {
+  draft: QuestionDraft;
+  categories: Category[];
+  onChange: (patch: Partial<QuestionDraft>) => void;
+  withNames?: boolean;
+}) {
+  return (
+    <>
+      <div>
+        <label className="label">Kategori</label>
+        <select
+          name={withNames ? "category_id" : undefined}
+          value={draft.category_id}
+          onChange={(event) => onChange({ category_id: event.target.value })}
+          className="input"
+          required
+        >
+          {categories.map((category) => (
+            <option key={category.id} value={category.id}>
+              {category.name}
+              {category.is_active ? "" : " (arsip)"}
+            </option>
+          ))}
+        </select>
       </div>
-    </div>
+
+      <div>
+        <label className="label">Teks soal</label>
+        <textarea
+          name={withNames ? "question_text" : undefined}
+          value={draft.question_text}
+          onChange={(event) => onChange({ question_text: event.target.value })}
+          rows={3}
+          maxLength={5000}
+          required
+          minLength={5}
+          className="input resize-y"
+          placeholder="Tulis pertanyaan yang jelas dan tidak ambigu..."
+        />
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div>
+          <label className="label">Tipe</label>
+          <select
+            name={withNames ? "question_type" : undefined}
+            value={draft.question_type}
+            onChange={(event) =>
+              onChange({ question_type: event.target.value as QuestionType })
+            }
+            className="input"
+          >
+            {Object.entries(TYPE_LABEL).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="label">Level</label>
+          <select
+            name={withNames ? "difficulty_level" : undefined}
+            value={draft.difficulty_level}
+            onChange={(event) => {
+              const next = Number(event.target.value);
+              onChange({
+                difficulty_level: next,
+                base_points: LEVELS.find((item) => item.level === next)?.points ?? 100,
+              });
+            }}
+            className="input"
+          >
+            {LEVELS.map((item) => (
+              <option key={item.level} value={item.level}>
+                {item.level} · {item.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="col-span-2 sm:col-span-1">
+          <label className="label">Poin dasar</label>
+          <input
+            name={withNames ? "base_points" : undefined}
+            type="number"
+            min={0}
+            max={10000}
+            value={draft.base_points}
+            onChange={(event) => onChange({ base_points: Number(event.target.value) })}
+            className="input"
+            required
+          />
+        </div>
+      </div>
+
+      {draft.question_type === "multiple_choice" && (
+        <div className="rounded-xl border border-line bg-surface p-3">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-500">
+            Opsi jawaban
+          </p>
+          <div className="mt-2 space-y-2">
+            {OPTION_LABELS.map((label) => (
+              <div key={label} className="flex items-center gap-2">
+                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-surface-2 text-[11px] font-bold text-ink-600">
+                  {label}
+                </span>
+                <input
+                  name={withNames ? `option_${label}` : undefined}
+                  value={draft.options[label]}
+                  onChange={(event) =>
+                    onChange({
+                      options: { ...draft.options, [label]: event.target.value },
+                    })
+                  }
+                  className="input py-1.5 text-sm"
+                  placeholder={`Opsi ${label}${label === "E" ? " (opsional)" : ""}`}
+                />
+              </div>
+            ))}
+          </div>
+          <div className="mt-3">
+            <label className="label text-[10px]">Jawaban benar</label>
+            <select
+              name={withNames ? "correct_label" : undefined}
+              value={draft.correct_label}
+              onChange={(event) => onChange({ correct_label: event.target.value })}
+              className="input py-1.5 text-sm"
+            >
+              {OPTION_LABELS.map((label) => (
+                <option key={label} value={label}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )}
+
+      {draft.question_type === "true_false" && (
+        <div>
+          <label className="label">Jawaban benar</label>
+          <select
+            name={withNames ? "tf_correct" : undefined}
+            value={draft.tf_correct}
+            onChange={(event) =>
+              onChange({ tf_correct: event.target.value as "true" | "false" })
+            }
+            className="input"
+          >
+            <option value="true">Benar</option>
+            <option value="false">Salah</option>
+          </select>
+        </div>
+      )}
+
+      {(draft.question_type === "essay" || draft.question_type === "case_study") && (
+        <div className="space-y-3 rounded-xl border border-line bg-surface p-3">
+          <div>
+            <label className="label text-[10px]">Contoh jawaban ideal</label>
+            <textarea
+              name={withNames ? "sample_answer" : undefined}
+              value={draft.sample_answer}
+              onChange={(event) => onChange({ sample_answer: event.target.value })}
+              rows={3}
+              className="input resize-y text-sm"
+            />
+          </div>
+          <div>
+            <label className="label text-[10px]">
+              Kata kunci (pisahkan dengan koma)
+            </label>
+            <input
+              name={withNames ? "expected_keywords" : undefined}
+              value={draft.expected_keywords}
+              onChange={(event) => onChange({ expected_keywords: event.target.value })}
+              className="input py-1.5 text-sm"
+              placeholder="langkah, bukti, evaluasi"
+            />
+          </div>
+          <div>
+            <label className="label text-[10px]">Rubrik JSON (opsional)</label>
+            <textarea
+              name={withNames ? "rubric_json" : undefined}
+              value={draft.rubric_json}
+              onChange={(event) => onChange({ rubric_json: event.target.value })}
+              rows={3}
+              className="input resize-y font-mono text-[11px]"
+              placeholder='{"criteria":[{"key":"masalah","label":"Identifikasi","max":40}]}'
+            />
+          </div>
+        </div>
+      )}
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label className="label">Penjelasan / pembahasan</label>
+          <textarea
+            name={withNames ? "explanation" : undefined}
+            value={draft.explanation}
+            onChange={(event) => onChange({ explanation: event.target.value })}
+            rows={2}
+            className="input resize-y text-sm"
+          />
+        </div>
+
+        <div>
+          <label className="label">Referensi sumber</label>
+          <input
+            name={withNames ? "source_reference" : undefined}
+            value={draft.source_reference}
+            onChange={(event) => onChange({ source_reference: event.target.value })}
+            className="input py-1.5 text-sm"
+            placeholder="Contoh: SOP Keuangan §4.2"
+          />
+        </div>
+      </div>
+    </>
   );
 }
 
