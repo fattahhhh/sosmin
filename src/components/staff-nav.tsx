@@ -1,5 +1,12 @@
 import Link from "next/link";
-import { BookOpen, FolderTree, LayoutDashboard, LogOut, UsersRound } from "lucide-react";
+import {
+  BookOpen,
+  DoorOpen,
+  FolderTree,
+  LayoutDashboard,
+  LogOut,
+  UsersRound,
+} from "lucide-react";
 import { Brand } from "./brand";
 import { signOutAction } from "@/actions/auth";
 import { cn } from "@/lib/utils";
@@ -11,10 +18,11 @@ export function StaffNav({
 }: {
   name: string;
   role: "super_admin" | "moderator";
-  active?: "dashboard" | "questions" | "categories" | "moderators";
+  active?: "dashboard" | "questions" | "categories" | "moderators" | "rooms";
 }) {
   const items = [
     { key: "dashboard", href: "/moderator/dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { key: "rooms", href: "/admin/rooms", label: "Room", icon: DoorOpen, admin: true },
     { key: "questions", href: "/admin/questions", label: "Bank Soal", icon: BookOpen, admin: true },
     { key: "categories", href: "/admin/categories", label: "Kategori", icon: FolderTree, admin: true },
     { key: "moderators", href: "/admin/moderators", label: "Staf", icon: UsersRound, admin: true },

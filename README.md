@@ -176,6 +176,7 @@ src/
     admin/questions/             bank soal (Super Admin)
     admin/categories/            kategori
     admin/moderators/            akun staf
+    admin/rooms/                 kelola & hapus room (Super Admin)
   actions/                       Server Actions (auth, room, soal, kategori, staf)
   components/                    UI bersama
   lib/

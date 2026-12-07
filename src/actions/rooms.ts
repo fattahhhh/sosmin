@@ -67,3 +67,71 @@ export async function updateRoomAction(
   revalidatePath(`/moderator/room/${roomId}`);
   return { success: "Pengaturan room diperbarui." };
 }
+
+async function assertSuperAdmin(supabase: Awaited<ReturnType<typeof createClient>>) {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) return "Sesi tidak ditemukan. Muat ulang halaman lalu coba lagi.";
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("role, is_active")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (!profile?.is_active || profile.role !== "super_admin") {
+    return "Hanya Super Admin yang dapat menghapus room.";
+  }
+
+  return null;
+}
+
+export async function deleteRoomAction(
+  _prev: RoomActionState,
+  formData: FormData,
+): Promise<RoomActionState> {
+  const mode = String(formData.get("mode") ?? "single");
+  const roomId = String(formData.get("room_id") ?? "").trim();
+
+  const supabase = await createClient();
+
+  const denied = await assertSuperAdmin(supabase);
+  if (denied) return { error: denied };
+
+  if (mode === "finished") {
+    const { data, error } = await supabase.rpc("delete_finished_rooms");
+    if (error) return { error: readError(error) };
+
+    const result = data as { deleted?: number } | null;
+    const deleted = result?.deleted ?? 0;
+
+    revalidatePath("/admin/rooms");
+    revalidatePath("/moderator/dashboard");
+
+    if (deleted === 0) {
+      return { success: "Tidak ada room selesai yang perlu dihapus." };
+    }
+    return { success: `${deleted} room selesai dihapus permanen.` };
+  }
+
+  if (!roomId) return { error: "Room tidak valid." };
+
+  const { data, error } = await supabase.rpc("delete_room", {
+    p_room_id: roomId,
+  });
+
+  if (error) return { error: readError(error) };
+
+  revalidatePath("/admin/rooms");
+  revalidatePath("/moderator/dashboard");
+  revalidatePath(`/moderator/room/${roomId}`);
+
+  const result = data as { room_code?: string } | null;
+  return {
+    success: result?.room_code
+      ? `Room ${result.room_code} dihapus permanen.`
+      : "Room dihapus permanen.",
+  };
+}

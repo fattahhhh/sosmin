@@ -28,6 +28,8 @@ const MESSAGES: Record<string, string> = {
     "Belum ada tim yang memiliki anggota. Tempatkan peserta ke tim terlebih dahulu.",
   UNASSIGNED_PARTICIPANTS:
     "Masih ada peserta yang belum masuk tim. Tempatkan semua peserta sebelum memulai ronde.",
+  ROOM_IN_PROGRESS:
+    "Room sedang berjalan atau dijeda. Selesaikan room terlebih dahulu sebelum menghapus.",
   PENDING_GRADING: "Masih ada jawaban yang belum dinilai.",
   REVIEW_NOT_OPEN: "Pembahasan belum dibuka.",
   TEAM_NOT_FOUND: "Tim tidak ditemukan.",
