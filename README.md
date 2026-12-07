@@ -107,9 +107,14 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=...
 SUPABASE_SERVICE_ROLE_KEY=...
 
 SEED_ADMIN_EMAIL=admin@adminquest.local
-SEED_ADMIN_PASSWORD=ChangeMe123!
+SEED_ADMIN_PASSWORD=ganti-dengan-password-kuat
 SEED_ADMIN_NAME="Super Admin"
 ```
+
+> **Penting:** `SEED_ADMIN_PASSWORD` di atas hanya contoh. Ganti dengan password
+> kuat sebelum menjalankan seed atau sebelum deploy, lalu jangan pernah
+> menuliskan password asli di README, commit message, atau file yang di-track
+> git. `.env.local` sudah di-ignore, jadi simpan password asli di sana saja.
 
 -   `NEXT_PUBLIC_*` aman untuk browser.
 -   `SUPABASE_SERVICE_ROLE_KEY` **hanya** dipakai Server Action (bank soal,

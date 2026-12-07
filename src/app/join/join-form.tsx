@@ -216,7 +216,7 @@ export function JoinForm() {
                   id="name"
                   value={name}
                   onChange={(event) => setName(event.target.value)}
-                  placeholder="Contoh: Rani"
+                  placeholder="Contoh: Icha"
                   className="input pl-10"
                   maxLength={80}
                   required

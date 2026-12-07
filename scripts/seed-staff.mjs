@@ -36,12 +36,36 @@ loadEnv();
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const email = process.env.SEED_ADMIN_EMAIL ?? "admin@adminquest.local";
-const password = process.env.SEED_ADMIN_PASSWORD ?? "ChangeMe123!";
+const password = process.env.SEED_ADMIN_PASSWORD ?? "";
 const fullName = process.env.SEED_ADMIN_NAME ?? "Super Admin";
 
 if (!url || !serviceKey) {
   console.error(
     "\n[!] NEXT_PUBLIC_SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY wajib diisi di .env.local\n",
+  );
+  process.exit(1);
+}
+
+const weakPasswords = new Set([
+  "ChangeMe123!",
+  "ganti-dengan-password-kuat",
+  "password",
+  "password123",
+  "admin",
+  "admin123",
+  "12345678",
+]);
+
+if (!password) {
+  console.error(
+    "\n[!] SEED_ADMIN_PASSWORD belum diisi di .env.local. Isi dengan password kuat (min. 10 karakter, ada angka dan simbol).\n",
+  );
+  process.exit(1);
+}
+
+if (weakPasswords.has(password) || password.length < 10) {
+  console.error(
+    "\n[!] SEED_ADMIN_PASSWORD terlalu lemah atau masih nilai contoh. Gunakan password lain minimal 10 karakter dengan angka dan simbol.\n",
   );
   process.exit(1);
 }
