@@ -850,7 +850,10 @@ function RoundControl({
               Giliran aktif
             </p>
             <p className="mt-0.5 text-sm font-bold text-ink-950">
-              {activeName ?? "Belum ada tim — buka giliran berikutnya"}
+              {activeName ??
+                (pendingTurns > 0
+                  ? "Belum ada tim — buka giliran berikutnya"
+                  : "Semua tim sudah mendapat giliran")}
             </p>
             {pendingTurns > 0 && (
               <p className="mt-0.5 text-[11px] text-ink-500">
