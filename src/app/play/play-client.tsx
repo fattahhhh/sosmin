@@ -141,13 +141,22 @@ export function PlayClient() {
 
   const teamRoundId = state?.round?.team_round_id ?? null;
   const roundStatus = state?.round?.status ?? null;
+  const isMyTurn = state?.round?.is_my_turn ?? false;
+
+  useEffect(() => {
+    setNotice(null);
+  }, [roundStatus, teamRoundId, isMyTurn]);
 
   useEffect(() => {
     if (!teamRoundId) {
       setQuestion(null);
       return;
     }
-    if (roundStatus !== "answering" && roundStatus !== "review" && roundStatus !== "finished") {
+    const canSeeQuestion =
+      roundStatus === "review" ||
+      roundStatus === "finished" ||
+      (roundStatus === "answering" && isMyTurn);
+    if (!canSeeQuestion) {
       setQuestion(null);
       return;
     }
@@ -162,7 +171,7 @@ export function PlayClient() {
     return () => {
       cancelled = true;
     };
-  }, [teamRoundId, roundStatus]);
+  }, [teamRoundId, roundStatus, isMyTurn]);
 
   const roundId = state?.round?.id ?? null;
   const serverTime = state?.server_time ?? null;
@@ -283,7 +292,7 @@ export function PlayClient() {
       setError(readError(rpcError));
       return;
     }
-    setNotice("Jawaban terkirim. Menunggu tim lain dan pembahasan.");
+    setNotice("Jawaban terkirim. Tunggu moderator membuka giliran berikutnya.");
     void refresh();
   }
 
@@ -464,102 +473,141 @@ function LevelSelect({
   onPick: (level: number) => void;
 }) {
   const selectedLevel = state.round?.selected_level ?? null;
+  const [showChoices, setShowChoices] = useState(false);
+
+  useEffect(() => {
+    if (selectedLevel) setShowChoices(false);
+  }, [selectedLevel]);
+
+  const flipped = Boolean(selectedLevel) && !showChoices;
+  const chosen = LEVELS.find((level) => level.level === selectedLevel) ?? null;
 
   return (
     <div className="space-y-4">
-      <div className="card p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <span className="badge border-sky-200 bg-sky-50 text-sky-700">
-              <Crown className="h-3.5 w-3.5" /> Ronde {state.round?.number} · Pilih level
-            </span>
-            <h1 className="mt-3 text-2xl font-extrabold text-ink-950">
-              Pilih tingkat kesulitan tim
-            </h1>
-            <p className="mt-1.5 max-w-2xl text-sm text-ink-500">
-              Semakin tinggi level, semakin besar poin. Pilihan dapat diubah
-              selama tahap ini belum ditutup moderator.
-            </p>
-          </div>
-          <div className="rounded-xl border border-line bg-surface px-4 py-3 text-center">
-            <p className="text-[10px] uppercase tracking-wider text-ink-400">
-              Sudah memilih
-            </p>
-            <p className="mt-1 font-mono text-xl font-extrabold text-brand-500">
-              {state.teams.filter((team) => team.selected_level).length}/
-              {state.teams.length}
-            </p>
-          </div>
-        </div>
+      <div className="flip-scene">
+        <div className="flip-inner" data-flipped={flipped ? "true" : "false"}>
+          <div className="flip-face card p-6" aria-hidden={flipped}>
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <span className="badge border-sky-200 bg-sky-50 text-sky-700">
+                  <Crown className="h-3.5 w-3.5" /> Ronde {state.round?.number} · Pilih level
+                </span>
+                <h1 className="mt-3 text-2xl font-extrabold text-ink-950">
+                  Pilih tingkat kesulitan tim
+                </h1>
+                <p className="mt-1.5 max-w-2xl text-sm text-ink-500">
+                  Semakin tinggi level, semakin besar poin. Pilihan dapat diubah
+                  selama tahap ini belum ditutup moderator.
+                </p>
+              </div>
+              <div className="rounded-xl border border-line bg-surface px-4 py-3 text-center">
+                <p className="text-[10px] uppercase tracking-wider text-ink-400">
+                  Sudah memilih
+                </p>
+                <p className="mt-1 font-mono text-xl font-extrabold text-brand-500">
+                  {state.teams.filter((team) => team.selected_level).length}/
+                  {state.teams.length}
+                </p>
+              </div>
+            </div>
 
-        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {LEVELS.map((level) => {
-            const active = selectedLevel === level.level;
-            return (
-              <button
-                key={level.level}
-                type="button"
-                onClick={() => onPick(level.level)}
-                disabled={busy !== null}
-                className={cn(
-                  "group rounded-2xl border p-4 text-left transition",
-                  active
-                    ? "border-brand-400 bg-brand-50"
-                    : "border-line bg-surface hover:border-line-strong hover:bg-surface-2",
-                  busy === `level-${level.level}` && "opacity-70",
-                )}
-              >
-                <div className="flex items-center justify-between">
-                  <span
+            <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {LEVELS.map((level) => {
+                const active = selectedLevel === level.level;
+                return (
+                  <button
+                    key={level.level}
+                    type="button"
+                    onClick={() => {
+                      setShowChoices(false);
+                      onPick(level.level);
+                    }}
+                    disabled={busy !== null}
                     className={cn(
-                      "grid h-9 w-9 place-items-center rounded-xl text-sm font-extrabold",
+                      "group rounded-2xl border p-4 text-left transition",
                       active
-                        ? "bg-brand-500 text-white"
-                        : "bg-surface-2 text-ink-600",
+                        ? "border-brand-400 bg-brand-50"
+                        : "border-line bg-surface hover:border-line-strong hover:bg-surface-2",
+                      busy === `level-${level.level}` && "opacity-70",
                     )}
                   >
-                    {level.level}
-                  </span>
-                  {active ? (
-                    <CheckCircle2 className="h-5 w-5 text-brand-500" />
-                  ) : (
-                    <span className="text-xs font-bold text-ink-500">
-                      {formatNumber(level.points)} poin
-                    </span>
-                  )}
-                </div>
-                <p className="mt-3 font-bold text-ink-950">{level.name}</p>
-                <p className="mt-1 text-xs leading-relaxed text-ink-500">
-                  {level.description}
-                </p>
-                {active && (
-                  <p className="mt-3 text-[11px] font-semibold uppercase tracking-wider text-brand-500">
-                    Pilihan tim saat ini
-                  </p>
-                )}
-                {busy === `level-${level.level}` && (
-                  <p className="mt-3 flex items-center gap-1.5 text-[11px] text-ink-500">
-                    <Loader2 className="h-3 w-3 animate-spin" /> Menyimpan...
-                  </p>
-                )}
-              </button>
-            );
-          })}
+                    <div className="flex items-center justify-between">
+                      <span
+                        className={cn(
+                          "grid h-9 w-9 place-items-center rounded-xl text-sm font-extrabold",
+                          active
+                            ? "bg-brand-500 text-white"
+                            : "bg-surface-2 text-ink-600",
+                        )}
+                      >
+                        {level.level}
+                      </span>
+                      {active ? (
+                        <CheckCircle2 className="h-5 w-5 text-brand-500" />
+                      ) : (
+                        <span className="text-xs font-bold text-ink-500">
+                          {formatNumber(level.points)} poin
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-3 font-bold text-ink-950">{level.name}</p>
+                    <p className="mt-1 text-xs leading-relaxed text-ink-500">
+                      {level.description}
+                    </p>
+                    {active && (
+                      <p className="mt-3 text-[11px] font-semibold uppercase tracking-wider text-brand-500">
+                        Pilihan tim saat ini
+                      </p>
+                    )}
+                    {busy === `level-${level.level}` && (
+                      <p className="mt-3 flex items-center gap-1.5 text-[11px] text-ink-500">
+                        <Loader2 className="h-3 w-3 animate-spin" /> Menyimpan...
+                      </p>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {!state.me?.is_representative && (
+              <p className="mt-4 text-xs text-ink-400">
+                Semua anggota tim boleh memilih level. Jawaban final hanya dapat
+                dikirim oleh perwakilan.
+              </p>
+            )}
+          </div>
+
+          <div className="flip-face flip-face-back card p-6" aria-hidden={!flipped}>
+            <div className="mx-auto flex max-w-md flex-col items-center py-6 text-center">
+              <span className="grid h-16 w-16 place-items-center rounded-2xl bg-brand-500 text-white shadow-[0_18px_40px_-18px_rgba(255,23,68,0.75)]">
+                <CheckCircle2 className="h-8 w-8" />
+              </span>
+              <span className="eyebrow mt-6">Level tim terkunci</span>
+              <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-ink-950">
+                Level {selectedLevel}
+                {chosen ? ` · ${chosen.name}` : ""}
+              </h1>
+              <p className="mt-2 text-sm leading-relaxed text-ink-500">
+                {chosen ? `${formatNumber(chosen.points)} poin per soal. ` : ""}
+                Pilihan ini sudah tersimpan. Tunggu moderator membuka giliran tim
+                Anda, lalu kartu ini akan berputar menampilkan soal.
+              </p>
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                <span className="badge border-amber-200 bg-amber-50 text-amber-700">
+                  <AlarmClock className="h-3.5 w-3.5" /> Menunggu moderator
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowChoices(true)}
+                  disabled={busy !== null}
+                  className="btn-secondary btn-sm"
+                >
+                  Ganti level
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
-
-        {selectedLevel && (
-          <p className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-            Tim Anda memilih level {selectedLevel}. Tunggu moderator menekan
-            tombol mulai pengerjaan.
-          </p>
-        )}
-
-        {!state.me?.is_representative && (
-          <p className="mt-3 text-xs text-ink-400">
-            Semua anggota tim boleh memilih level. Jawaban final hanya dapat
-            dikirim oleh perwakilan.
-          </p>
-        )}
       </div>
 
       <Leaderboard rows={state.leaderboard} highlightTeamId={state.me?.team_id} />
@@ -588,6 +636,8 @@ function AnswerPanel({
   const paused = state.room.status === "paused" || Boolean(state.round?.paused_at);
   const submitted = state.round?.has_submitted ?? false;
   const skipped = state.round?.team_round_status === "skipped";
+  const turnStatus = state.round?.team_round_status ?? null;
+  const isMyTurn = state.round?.is_my_turn ?? false;
 
   if (skipped) {
     return (
@@ -605,6 +655,18 @@ function AnswerPanel({
     );
   }
 
+  if (submitted || turnStatus === "submitted") {
+    return <TurnResult state={state} variant="submitted" />;
+  }
+
+  if (turnStatus === "timeout") {
+    return <TurnResult state={state} variant="timeout" />;
+  }
+
+  if (!isMyTurn) {
+    return <WaitingTurn state={state} />;
+  }
+
   if (!question || items.length === 0) {
     return (
       <div className="card grid place-items-center p-14">
@@ -617,7 +679,7 @@ function AnswerPanel({
   const totalPoints = items.reduce((sum, item) => sum + item.base_points, 0);
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[1.35fr_0.65fr]">
+    <div className="animate-flip-in grid gap-4 lg:grid-cols-[1.35fr_0.65fr]">
       <div className="card overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-5 py-4">
           <div className="flex items-center gap-2">
@@ -760,15 +822,7 @@ function AnswerPanel({
             })}
           </div>
 
-          {submitted ? (
-            <div className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-6 text-center">
-              <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-700" />
-              <p className="mt-2 font-bold text-emerald-800">Jawaban sudah terkirim</p>
-              <p className="mt-1 text-sm text-emerald-700/80">
-                Tunggu tim lain. Moderator akan membuka pembahasan.
-              </p>
-            </div>
-          ) : !isRep ? (
+          {!isRep ? (
             <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-6 text-center">
               <Lock className="mx-auto h-7 w-7 text-amber-700" />
               <p className="mt-2 font-bold text-amber-900">
@@ -784,7 +838,7 @@ function AnswerPanel({
               <button
                 type="button"
                 onClick={onSubmit}
-                disabled={paused || busy === "submit" || submitted}
+                disabled={paused || busy === "submit"}
                 className="btn-primary w-full py-3"
               >
                 {busy === "submit" ? (
@@ -829,9 +883,12 @@ function AnswerPanel({
               </div>
             ))}
           </div>
-          <div className="mt-3 rounded-lg border border-line bg-surface px-3 py-2 text-xs text-ink-500">
-            Selesai: {state.progress.teams_terminal ?? 0}/
-            {state.progress.teams_total ?? state.teams.length}
+          <div className="mt-3 flex items-center justify-between rounded-lg border border-line bg-surface px-3 py-2 text-xs text-ink-500">
+            <span>Giliran selesai</span>
+            <span className="font-mono font-bold text-ink-800">
+              {state.progress.turns_done ?? state.progress.teams_terminal ?? 0}/
+              {state.progress.turns_total ?? state.progress.teams_total ?? state.teams.length}
+            </span>
           </div>
         </div>
 
@@ -841,6 +898,142 @@ function AnswerPanel({
           compact
         />
       </div>
+    </div>
+  );
+}
+
+function TurnProgressBar({ state }: { state: RoomState }) {
+  const total = state.round?.turn_total ?? state.progress.turns_total ?? state.teams.length;
+  const done = state.progress.turns_done ?? state.round?.turns_done ?? 0;
+  const order = state.round?.turn_order ?? null;
+
+  return (
+    <div>
+      <div className="flex items-center justify-between text-[11px] text-ink-500">
+        <span>{order ? `Giliran tim Anda ke-${order}` : "Urutan giliran"}</span>
+        <span className="font-mono font-semibold">
+          {done}/{total}
+        </span>
+      </div>
+      <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-surface-2">
+        <div
+          className="h-full rounded-full bg-brand-500 transition-all duration-500"
+          style={{ width: `${total ? Math.min(100, (done / total) * 100) : 0}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function WaitingTurn({ state }: { state: RoomState }) {
+  const activeName = state.round?.active_team_name ?? null;
+  const order = state.round?.turn_order ?? null;
+  const total = state.round?.turn_total ?? state.teams.length;
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[1.15fr_0.85fr]">
+      <div className="card p-6 sm:p-8">
+        <span className="badge border-sky-200 bg-sky-50 text-sky-700">
+          <Users className="h-3.5 w-3.5" /> Giliran tim lain
+        </span>
+        <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-ink-950">
+          Menunggu giliran tim Anda
+        </h1>
+        <p className="mt-2 max-w-xl text-sm leading-relaxed text-ink-500">
+          {activeName ? (
+            <>
+              Sekarang <strong className="text-ink-950">{activeName}</strong> sedang
+              mengerjakan soal.
+            </>
+          ) : (
+            <>Moderator akan membuka giliran tim berikutnya.</>
+          )}{" "}
+          Tim Anda mendapat giliran <strong className="text-ink-950">{order ?? "-"}</strong>{" "}
+          dari {total} tim.
+        </p>
+
+        <div className="mt-6 rounded-xl border border-line bg-surface px-4 py-4">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-400">
+            Sedang mengerjakan
+          </p>
+          <p className="mt-1 flex items-center gap-2 text-base font-bold text-ink-950">
+            <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-500 text-xs font-extrabold text-white">
+              {(activeName ?? "?").slice(0, 2).toUpperCase()}
+            </span>
+            {activeName ?? "Menunggu moderator"}
+          </p>
+        </div>
+
+        <div className="mt-5">
+          <TurnProgressBar state={state} />
+        </div>
+
+        <p className="mt-4 text-xs leading-relaxed text-ink-400">
+          Layar ini akan berputar menampilkan soal begitu moderator membuka giliran
+          tim Anda. Siapkan tim dan jangan menutup halaman.
+        </p>
+      </div>
+
+      <Leaderboard
+        rows={state.leaderboard}
+        highlightTeamId={state.me?.team_id}
+        compact
+      />
+    </div>
+  );
+}
+
+function TurnResult({
+  state,
+  variant,
+}: {
+  state: RoomState;
+  variant: "submitted" | "timeout";
+}) {
+  const submitted = variant === "submitted";
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[1.15fr_0.85fr]">
+      <div
+        className={cn(
+          "card p-6 sm:p-8",
+          submitted ? "border-emerald-200" : "border-amber-200",
+        )}
+      >
+        <span
+          className={cn(
+            "badge",
+            submitted
+              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+              : "border-amber-200 bg-amber-50 text-amber-700",
+          )}
+        >
+          {submitted ? (
+            <CheckCircle2 className="h-3.5 w-3.5" />
+          ) : (
+            <AlarmClock className="h-3.5 w-3.5" />
+          )}
+          {submitted ? "Jawaban terkirim" : "Waktu habis"}
+        </span>
+        <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-ink-950">
+          {submitted ? "Giliran tim Anda selesai" : "Waktu tim Anda habis"}
+        </h1>
+        <p className="mt-2 max-w-xl text-sm leading-relaxed text-ink-500">
+          {submitted
+            ? "Jawaban final sudah dikirim dan tidak dapat diubah. Tunggu moderator membuka giliran tim berikutnya dan menyiapkan pembahasan."
+            : "Tidak ada jawaban yang terkirim sebelum waktu habis. Tunggu moderator membuka giliran tim berikutnya."}
+        </p>
+
+        <div className="mt-6">
+          <TurnProgressBar state={state} />
+        </div>
+      </div>
+
+      <Leaderboard
+        rows={state.leaderboard}
+        highlightTeamId={state.me?.team_id}
+        compact
+      />
     </div>
   );
 }

@@ -31,6 +31,10 @@ const MESSAGES: Record<string, string> = {
   ROOM_IN_PROGRESS:
     "Room sedang berjalan atau dijeda. Selesaikan room terlebih dahulu sebelum menghapus.",
   PENDING_GRADING: "Masih ada jawaban yang belum dinilai.",
+  TURN_NOT_ACTIVE: "Sekarang bukan giliran tim Anda. Tunggu moderator membuka soal tim.",
+  TURN_IN_PROGRESS: "Masih ada tim yang sedang mengerjakan giliran ini.",
+  NO_PENDING_TEAMS: "Semua tim sudah mendapat giliran.",
+  NO_ACTIVE_TURN: "Tidak ada giliran yang sedang berjalan.",
   REVIEW_NOT_OPEN: "Pembahasan belum dibuka.",
   TEAM_NOT_FOUND: "Tim tidak ditemukan.",
   PARTICIPANT_NOT_FOUND: "Peserta tidak ditemukan.",

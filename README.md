@@ -153,7 +153,9 @@ npm start
 3.  Buka `/join` di beberapa browser/incognito, masukkan kode + nama.
 4.  Di konsol room, tempatkan setiap peserta ke tim dan pilih perwakilan.
 5.  **Mulai ronde** → peserta memilih level.
-6.  **Buka pengerjaan** → timer berjalan; perwakilan mengirim jawaban.
+6.  **Buka pengerjaan** → moderator membuka giliran tim pertama; timer berjalan
+    untuk tim itu saja. Setelah jawaban terkirim (atau waktu habis), tekan
+    **Buka giliran berikutnya** sampai semua tim mendapat giliran.
 7.  **Buka pembahasan** → nilai esai/studi kasus, lihat kunci & penjelasan.
 8.  **Tutup ronde** → ulangi ronde berikutnya.
 9.  **Akhiri room** → podium dan klasemen akhir.
@@ -217,7 +219,9 @@ scripts/seed-staff.mjs           seed Super Admin
 | Buat/atur tim | `create_team`, `assign_team`, `set_representative` |
 | Mulai ronde | `start_round(room_id)` |
 | Pilih level | `select_difficulty(team_round_id, level)` |
-| Buka pengerjaan | `start_answering(round_id, force)` |
+| Buka pengerjaan (giliran pertama) | `start_answering(round_id, force)` |
+| Buka giliran berikutnya | `open_turn(round_id)` |
+| Lewati giliran aktif | `skip_turn(round_id)` |
 | Kirim jawaban | `submit_answer(team_round_id, answer_data)` |
 | Buka review | `open_review(round_id)` |
 | Nilai manual | `grade_answer(answer_id, score, feedback)` |
@@ -247,11 +251,13 @@ tanda hubung agar mudah dibaca.
 
 ## 10. Batasan MVP
 
--   Satu soal per tim per ronde (`round_questions.sequence = 1`).
+-   Setiap tim mendapat giliran berurutan; hanya satu tim yang bisa menjawab
+    pada satu waktu (`rounds.active_team_round_id`).
 -   Satu nilai total per jawaban esai/studi kasus (rincian rubrik belum
     dipecah per kriteria).
 -   Belum ada organisasi multi-tenant, unduhan laporan, atau mode offline.
--   Timer bergantung pada `pg_cron`/polling; tidak ada WebSocket timer khusus.
+-   Timer berjalan per giliran dan bergantung pada `pg_cron`/polling; tidak ada
+    WebSocket timer khusus.
 
 Dokumen desain lengkap, alasan keputusan, dan skema alternatif ada di
 `ADMIN_QUEST_PRD_ERD.md`.

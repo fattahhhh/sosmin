@@ -37,6 +37,8 @@ export type TeamSummary = {
   team_round_id?: string | null;
   team_round_status?: TeamRoundStatus | null;
   selected_level?: number | null;
+  turn_order?: number | null;
+  is_active_turn?: boolean | null;
 };
 
 export type RoomState = {
@@ -70,10 +72,22 @@ export type RoomState = {
     team_round_status: TeamRoundStatus | null;
     has_question: boolean;
     has_submitted: boolean;
+    active_team_round_id?: string | null;
+    active_team_id?: string | null;
+    active_team_name?: string | null;
+    is_my_turn?: boolean;
+    turn_order?: number | null;
+    turn_total?: number;
+    turns_done?: number;
   } | null;
   teams: TeamSummary[];
   unassigned: { participant_id: string; display_name: string }[] | null;
-  progress: { teams_total?: number; teams_terminal?: number };
+  progress: {
+    teams_total?: number;
+    teams_terminal?: number;
+    turns_total?: number;
+    turns_done?: number;
+  };
   leaderboard: LeaderboardRow[];
 };
 

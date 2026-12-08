@@ -85,7 +85,20 @@ export function RoundStatusPill({ status }: { status: RoundStatus }) {
   return <span className={cn("badge", item.className)}>{item.label}</span>;
 }
 
-export function TeamRoundPill({ status }: { status: TeamRoundStatus }) {
+export function TeamRoundPill({
+  status,
+  waiting = false,
+}: {
+  status: TeamRoundStatus;
+  waiting?: boolean;
+}) {
+  if (waiting && status === "selecting") {
+    return (
+      <span className="badge border-line-strong bg-surface text-ink-600">
+        Menunggu giliran
+      </span>
+    );
+  }
   const item = TEAM_ROUND[status];
   return <span className={cn("badge", item.className)}>{item.label}</span>;
 }

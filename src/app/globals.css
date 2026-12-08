@@ -196,6 +196,61 @@ body {
   scrollbar-color: rgba(17, 17, 20, 0.16) transparent;
 }
 
+/* 3D flip used when a team locks its level */
+.flip-scene {
+  perspective: 1800px;
+}
+
+.flip-inner {
+  display: grid;
+  transform-style: preserve-3d;
+  transition: transform 720ms cubic-bezier(0.2, 0.75, 0.2, 1);
+  will-change: transform;
+}
+
+.flip-inner[data-flipped="true"] {
+  transform: rotateY(180deg);
+}
+
+.flip-face {
+  grid-area: 1 / 1;
+  min-width: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.flip-face-back {
+  transform: rotateY(180deg);
+}
+
+/* Flip-in used when the moderator opens a team's question */
+@keyframes flip-in {
+  from {
+    opacity: 0;
+    transform: perspective(1600px) rotateY(-78deg) scale(0.97);
+    transform-origin: left center;
+  }
+  55% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1600px) rotateY(0deg) scale(1);
+  }
+}
+
+.animate-flip-in {
+  animation: flip-in 0.68s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flip-inner,
+  .animate-flip-in {
+    transition: none;
+    animation: none;
+  }
+}
+
 .grid-fade {
   background-image:
     linear-gradient(to right, rgba(17, 17, 20, 0.05) 1px, transparent 1px),

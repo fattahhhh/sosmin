@@ -22,6 +22,7 @@ import {
   Send,
   Settings2,
   ShieldCheck,
+  SkipForward,
   Sparkles,
   Square,
   Timer,
@@ -405,6 +406,25 @@ export function RoomConsole({
                 void run("open-review", "open_review", { p_round_id: roundId }, "Pembahasan dibuka.");
               }
             }}
+            onOpenTurn={() => {
+              if (!roundId) return;
+              void run(
+                "open-turn",
+                "open_turn",
+                { p_round_id: roundId },
+                "Giliran tim dibuka. Timer berjalan.",
+              );
+            }}
+            onSkipTurn={() => {
+              if (!roundId) return;
+              if (
+                window.confirm(
+                  "Lewati giliran tim ini? Tim akan ditandai timeout tanpa jawaban.",
+                )
+              ) {
+                void run("skip-turn", "skip_turn", { p_round_id: roundId }, "Giliran dilewati.");
+              }
+            }}
             onFinishRound={() => {
               if (!roundId) return;
               if (pendingGrading > 0) {
@@ -723,6 +743,8 @@ function RoundControl({
   onStartRound,
   onStartAnswering,
   onOpenReview,
+  onOpenTurn,
+  onSkipTurn,
   onFinishRound,
   onCheckAvailability,
   availability,
@@ -734,6 +756,8 @@ function RoundControl({
   onStartRound: () => void;
   onStartAnswering: () => void;
   onOpenReview: () => void;
+  onOpenTurn: () => void;
+  onSkipTurn: () => void;
   onFinishRound: () => void;
   onCheckAvailability: () => void;
   availability: Availability | null;
@@ -742,9 +766,13 @@ function RoundControl({
   const total = state.progress.teams_total ?? 0;
   const done = state.progress.teams_terminal ?? 0;
   const picked = state.teams.filter((team) => team.selected_level).length;
-  const pendingAnswers = state.teams.filter(
-    (team) => team.team_round_status === "answering",
+  const activeName = round?.active_team_name ?? null;
+  const pendingTurns = state.teams.filter(
+    (team) =>
+      team.turn_order != null && team.team_round_status === "selecting",
   ).length;
+  const turnTotal = round?.turn_total ?? state.progress.turns_total ?? 0;
+  const turnsDone = state.progress.turns_done ?? 0;
   const unassigned = state.unassigned?.length ?? 0;
   const teamsWithMembers = state.teams.filter((team) => team.members > 0).length;
   const canStartRound =
@@ -784,17 +812,60 @@ function RoundControl({
       {round && (
         <div className="mt-4">
           <div className="flex items-center justify-between text-[11px] text-ink-500">
-            <span>Tim terminal</span>
+            <span>
+              {round.status === "answering" ? "Giliran selesai" : "Tim terminal"}
+            </span>
             <span className="font-mono">
-              {done}/{total}
+              {round.status === "answering" ? `${turnsDone}/${turnTotal}` : `${done}/${total}`}
             </span>
           </div>
           <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-surface-2">
             <div
               className="h-full rounded-full bg-brand-500 transition-all"
-              style={{ width: `${total ? Math.min(100, (done / total) * 100) : 0}%` }}
+              style={{
+                width: `${
+                  round.status === "answering"
+                    ? turnTotal
+                      ? Math.min(100, (turnsDone / turnTotal) * 100)
+                      : 0
+                    : total
+                      ? Math.min(100, (done / total) * 100)
+                      : 0
+                }%`,
+              }}
             />
           </div>
+        </div>
+      )}
+
+      {round?.status === "answering" && (
+        <div
+          className={cn(
+            "mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-3",
+            activeName ? "border-brand-200 bg-brand-50" : "border-line bg-surface",
+          )}
+        >
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-400">
+              Giliran aktif
+            </p>
+            <p className="mt-0.5 text-sm font-bold text-ink-950">
+              {activeName ?? "Belum ada tim — buka giliran berikutnya"}
+            </p>
+            {pendingTurns > 0 && (
+              <p className="mt-0.5 text-[11px] text-ink-500">
+                {pendingTurns} tim masih menunggu giliran
+              </p>
+            )}
+          </div>
+          {activeName && round.ends_at && (
+            <Countdown
+              endsAt={round.ends_at}
+              serverTime={state.server_time}
+              paused={state.room.status === "paused" || Boolean(round.paused_at)}
+              compact
+            />
+          )}
         </div>
       )}
 
@@ -856,17 +927,43 @@ function RoundControl({
 
         {round?.status === "answering" && (
           <>
+            {activeName ? (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={onSkipTurn}
+                disabled={busy !== null}
+              >
+                {busy === "skip-turn" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <SkipForward className="h-4 w-4" />
+                )}
+                Lewati giliran
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={onOpenTurn}
+                disabled={busy !== null || pendingTurns === 0}
+              >
+                {busy === "open-turn" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Play className="h-4 w-4" />
+                )}
+                Buka giliran berikutnya
+              </button>
+            )}
             <button
               type="button"
-              className="btn-primary"
+              className="btn-ghost"
               onClick={onOpenReview}
               disabled={busy !== null}
             >
               <ClipboardCheck className="h-4 w-4" /> Buka pembahasan
             </button>
-            <span className="flex items-center px-2 text-xs text-ink-400">
-              {pendingAnswers} tim masih mengerjakan
-            </span>
           </>
         )}
 
@@ -1305,7 +1402,12 @@ function TeamCard({
           <span className="truncate text-sm font-semibold text-ink-950">{team.name}</span>
         </div>
         <div className="flex items-center gap-1.5">
-          {team.team_round_status && <TeamRoundPill status={team.team_round_status} />}
+          {team.team_round_status && (
+            <TeamRoundPill
+              status={team.team_round_status}
+              waiting={team.turn_order != null && !team.is_active_turn}
+            />
+          )}
           {waiting && (
             <button
               type="button"
@@ -1323,6 +1425,17 @@ function TeamCard({
       {team.selected_level && (
         <p className="mt-1.5 text-[11px] text-ink-500">
           Level terpilih: <strong className="text-brand-500">{team.selected_level}</strong>
+        </p>
+      )}
+
+      {team.turn_order != null && (
+        <p className="mt-1 flex items-center gap-1.5 text-[11px] text-ink-500">
+          <span>Giliran ke-{team.turn_order}</span>
+          {team.is_active_turn && (
+            <span className="badge border-brand-200 bg-brand-50 px-1.5 py-0.5 text-[9px] text-brand-500">
+              sedang mengerjakan
+            </span>
+          )}
         </p>
       )}
 
