@@ -13,7 +13,6 @@ import {
   Crown,
   Flame,
   Loader2,
-  Lock,
   RefreshCw,
   Send,
   Sparkles,
@@ -142,6 +141,9 @@ export function PlayClient() {
   const teamRoundId = state?.round?.team_round_id ?? null;
   const roundStatus = state?.round?.status ?? null;
   const isMyTurn = state?.round?.is_my_turn ?? false;
+  const teamReviewOpened = state?.round?.team_review_opened ?? false;
+  const showReview =
+    teamReviewOpened || roundStatus === "review" || roundStatus === "finished";
 
   useEffect(() => {
     setNotice(null);
@@ -177,7 +179,7 @@ export function PlayClient() {
   const serverTime = state?.server_time ?? null;
 
   useEffect(() => {
-    if (!roundId || (roundStatus !== "review" && roundStatus !== "finished")) {
+    if (!roundId || !showReview) {
       setReview(null);
       reviewRound.current = null;
       return;
@@ -196,7 +198,7 @@ export function PlayClient() {
     return () => {
       cancelled = true;
     };
-  }, [roundId, roundStatus, serverTime]);
+  }, [roundId, showReview, serverTime]);
 
   useEffect(() => {
     setAnswersById({});
@@ -375,6 +377,14 @@ export function PlayClient() {
         <FinishedRoom state={state} />
       ) : !state.me?.team_id ? (
         <WaitingForTeam state={state} />
+      ) : showReview ? (
+        <ReviewPanel
+          state={state}
+          review={review}
+          question={question}
+          items={questionItems}
+          roundEnded={state.round?.status === "finished"}
+        />
       ) : state.round?.status === "selecting" ? (
         <LevelSelect
           state={state}
@@ -392,14 +402,6 @@ export function PlayClient() {
             setAnswersById((prev) => ({ ...prev, [key]: value }))
           }
           onSubmit={() => void submitAnswer()}
-        />
-      ) : state.round?.status === "review" || state.round?.status === "finished" ? (
-        <ReviewPanel
-          state={state}
-          review={review}
-          question={question}
-          items={questionItems}
-          roundEnded={state.round.status === "finished"}
         />
       ) : (
         <WaitingForRound state={state} />
@@ -571,8 +573,8 @@ function LevelSelect({
 
             {!state.me?.is_representative && (
               <p className="mt-4 text-xs text-ink-400">
-                Semua anggota tim boleh memilih level. Jawaban final hanya dapat
-                dikirim oleh perwakilan.
+                Semua anggota tim boleh memilih level dan menjawab soal. Skor tim
+                dihitung dari rata-rata jawaban seluruh anggota.
               </p>
             )}
           </div>
@@ -632,7 +634,6 @@ function AnswerPanel({
   onChangeAnswer: (key: string, value: string) => void;
   onSubmit: () => void;
 }) {
-  const isRep = state.me?.is_representative ?? false;
   const paused = state.room.status === "paused" || Boolean(state.round?.paused_at);
   const submitted = state.round?.has_submitted ?? false;
   const skipped = state.round?.team_round_status === "skipped";
@@ -655,12 +656,16 @@ function AnswerPanel({
     );
   }
 
-  if (submitted || turnStatus === "submitted") {
+  if (turnStatus === "submitted") {
     return <TurnResult state={state} variant="submitted" />;
   }
 
   if (turnStatus === "timeout") {
     return <TurnResult state={state} variant="timeout" />;
+  }
+
+  if (submitted) {
+    return <MemberSubmitted state={state} />;
   }
 
   if (!isMyTurn) {
@@ -722,7 +727,7 @@ function AnswerPanel({
                     {item.text}
                   </h1>
 
-                  {!submitted && isRep && (
+                  {!submitted && (
                     <div className="mt-4">
                       {item.type === "multiple_choice" && (
                         <div className="grid gap-2.5">
@@ -798,7 +803,7 @@ function AnswerPanel({
                       {(item.type === "essay" || item.type === "case_study") && (
                         <div>
                           <label htmlFor={`essay-${key}`} className="label">
-                            Jawaban tim
+                            Jawabanmu
                           </label>
                           <textarea
                             id={`essay-${key}`}
@@ -822,43 +827,35 @@ function AnswerPanel({
             })}
           </div>
 
-          {!isRep ? (
-            <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-6 text-center">
-              <Lock className="mx-auto h-7 w-7 text-amber-700" />
-              <p className="mt-2 font-bold text-amber-900">
-                Hanya perwakilan yang dapat mengirim
-              </p>
-              <p className="mt-1 text-sm text-amber-800">
-                Diskusikan jawaban dengan tim. Perwakilan Anda yang akan
-                mengirim jawaban final.
-              </p>
+          <div className="mt-6">
+            <div className="mb-3 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs leading-relaxed text-sky-800">
+              Semua anggota tim menjawab soal ini masing-masing. Skor tim adalah
+              rata-rata jawaban seluruh anggota.
             </div>
-          ) : (
-            <div className="mt-6">
-              <button
-                type="button"
-                onClick={onSubmit}
-                disabled={paused || busy === "submit"}
-                className="btn-primary w-full py-3"
-              >
-                {busy === "submit" ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> Mengirim...
-                  </>
-                ) : (
-                  <>
-                    <Send className="h-4 w-4" />{" "}
-                    {items.length > 1
-                      ? `Kirim ${items.length} jawaban final`
-                      : "Kirim jawaban final"}
-                  </>
-                )}
-              </button>
-              <p className="mt-2 text-center text-[11px] text-ink-400">
-                Jawaban tidak dapat diubah setelah dikirim.
-              </p>
-            </div>
-          )}
+            <button
+              type="button"
+              onClick={onSubmit}
+              disabled={paused || busy === "submit"}
+              className="btn-primary w-full py-3"
+            >
+              {busy === "submit" ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" /> Mengirim...
+                </>
+              ) : (
+                <>
+                  <Send className="h-4 w-4" />{" "}
+                  {items.length > 1
+                    ? `Kirim ${items.length} jawaban`
+                    : "Kirim jawabanku"}
+                </>
+              )}
+            </button>
+            <p className="mt-2 text-center text-[11px] text-ink-400">
+              Jawaban tidak dapat diubah setelah dikirim. Giliran tim selesai
+              setelah semua anggota mengirim.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -888,6 +885,13 @@ function AnswerPanel({
             <span className="font-mono font-bold text-ink-800">
               {state.progress.turns_done ?? state.progress.teams_terminal ?? 0}/
               {state.progress.turns_total ?? state.progress.teams_total ?? state.teams.length}
+            </span>
+          </div>
+          <div className="mt-2 flex items-center justify-between rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-xs text-brand-700">
+            <span>Anggota tim sudah mengirim</span>
+            <span className="font-mono font-bold">
+              {state.round?.team_submitted_members ?? 0}/
+              {state.round?.team_member_total ?? 1}
             </span>
           </div>
         </div>
@@ -983,6 +987,62 @@ function WaitingTurn({ state }: { state: RoomState }) {
   );
 }
 
+function MemberSubmitted({ state }: { state: RoomState }) {
+  const submitted = state.round?.team_submitted_members ?? 0;
+  const total =
+    state.round?.team_member_total ??
+    state.teams.find((team) => team.id === state.me?.team_id)?.members ??
+    1;
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[1.15fr_0.85fr]">
+      <div className="card border-sky-200 p-6 sm:p-8">
+        <span className="badge border-sky-200 bg-sky-50 text-sky-700">
+          <CheckCircle2 className="h-3.5 w-3.5" /> Jawabanmu terkirim
+        </span>
+        <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-ink-950">
+          Menunggu anggota tim lain
+        </h1>
+        <p className="mt-2 max-w-xl text-sm leading-relaxed text-ink-500">
+          <strong className="text-ink-950">
+            {submitted}/{total} anggota
+          </strong>{" "}
+          sudah mengirim jawaban. Giliran tim selesai setelah semua anggota
+          mengirim atau waktu habis. Jawaban yang sudah dikirim tidak dapat
+          diubah.
+        </p>
+
+        <div className="mt-6 rounded-xl border border-line bg-surface px-4 py-4">
+          <div className="flex items-center justify-between text-xs text-ink-500">
+            <span>Anggota tim</span>
+            <span className="font-mono font-bold text-ink-800">
+              {submitted}/{total}
+            </span>
+          </div>
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface-2">
+            <div
+              className="h-full rounded-full bg-brand-500 transition-all duration-500"
+              style={{
+                width: `${total ? Math.min(100, (submitted / total) * 100) : 0}%`,
+              }}
+            />
+          </div>
+        </div>
+
+        <div className="mt-5">
+          <TurnProgressBar state={state} />
+        </div>
+      </div>
+
+      <Leaderboard
+        rows={state.leaderboard}
+        highlightTeamId={state.me?.team_id}
+        compact
+      />
+    </div>
+  );
+}
+
 function TurnResult({
   state,
   variant,
@@ -1013,15 +1073,15 @@ function TurnResult({
           ) : (
             <AlarmClock className="h-3.5 w-3.5" />
           )}
-          {submitted ? "Jawaban terkirim" : "Waktu habis"}
+          {submitted ? "Jawaban tim terkirim" : "Waktu habis"}
         </span>
         <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-ink-950">
           {submitted ? "Giliran tim Anda selesai" : "Waktu tim Anda habis"}
         </h1>
         <p className="mt-2 max-w-xl text-sm leading-relaxed text-ink-500">
           {submitted
-            ? "Jawaban final sudah dikirim dan tidak dapat diubah. Tunggu moderator membuka giliran tim berikutnya dan menyiapkan pembahasan."
-            : "Tidak ada jawaban yang terkirim sebelum waktu habis. Tunggu moderator membuka giliran tim berikutnya."}
+            ? "Semua anggota tim sudah mengirim jawaban. Tunggu moderator membuka pembahasan atau giliran tim berikutnya."
+            : "Waktu habis sebelum semua anggota mengirim. Jawaban yang sudah masuk tetap dinilai; anggota yang belum mengirim dihitung 0 pada rata-rata tim."}
         </p>
 
         <div className="mt-6">
@@ -1125,14 +1185,27 @@ function ReviewPanel({
                     },
                   ]
                 : [];
-          const totalScore = teamItems.reduce(
-            (sum, item) => sum + (item.answer?.score ?? 0),
-            0,
-          );
-          const totalMax = teamItems.reduce(
-            (sum, item) => sum + (item.answer?.max_points ?? item.question?.max_points ?? 0),
-            0,
-          );
+          const memberCount = Math.max(team.member_count ?? 1, 1);
+          const fallbackScore = teamItems.reduce((sum, item) => {
+            const answers =
+              item.answers && item.answers.length > 0
+                ? item.answers
+                : item.answer
+                  ? [item.answer]
+                  : [];
+            const itemScore = answers.reduce(
+              (total, answer) => total + (answer.score ?? 0),
+              0,
+            );
+            return sum + Math.round(itemScore / memberCount);
+          }, 0);
+          const totalScore = team.score ?? fallbackScore;
+          const totalMax =
+            team.max_points ??
+            teamItems.reduce(
+              (sum, item) => sum + (item.question?.max_points ?? 0),
+              0,
+            );
 
           return (
             <div
@@ -1153,6 +1226,9 @@ function ReviewPanel({
                   {team.level && (
                     <span className="text-xs text-ink-500">Level {team.level}</span>
                   )}
+                  <span className="text-xs text-ink-400">
+                    {team.member_count ?? 0} anggota
+                  </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <TeamRoundPill status={team.status} />
@@ -1163,35 +1239,30 @@ function ReviewPanel({
               </div>
 
               <div className="mt-3 space-y-3">
-                {teamItems.map((item) => (
-                  <div key={item.round_question_id} className="space-y-2">
-                    {teamItems.length > 1 && (
+                {teamItems.map((item) => {
+                  const answers =
+                    item.answers && item.answers.length > 0
+                      ? item.answers
+                      : item.answer
+                        ? [
+                            {
+                              ...item.answer,
+                              participant_id: "",
+                              participant_name: "Anggota tim",
+                            },
+                          ]
+                        : [];
+
+                  return (
+                    <div key={item.round_question_id} className="space-y-2">
                       <div className="flex items-center justify-between text-xs font-semibold text-ink-600">
                         <span>
-                          Soal #{item.sequence}
-                          {item.question ? ` · ${item.question.text}` : ""}
+                          {teamItems.length > 1 ? `Soal #${item.sequence} · ` : ""}
+                          {item.question?.text ?? "Soal tim"}
                         </span>
                         <span className="font-mono text-brand-600">
-                          {item.answer?.score ?? 0}/
-                          {item.answer?.max_points ?? item.question?.max_points ?? 0}
+                          {item.question?.max_points ?? 0} poin
                         </span>
-                      </div>
-                    )}
-                    <div className="grid gap-3 lg:grid-cols-2">
-                      <div className="rounded-xl border border-line bg-surface p-3">
-                        <p className="text-[10px] uppercase tracking-wider text-ink-400">
-                          Jawaban tim
-                        </p>
-                        <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-ink-800">
-                          {formatAnswer(item.question?.type, item.answer?.data) ?? (
-                            <span className="text-ink-400">Tidak ada jawaban (timeout).</span>
-                          )}
-                        </p>
-                        {item.answer?.feedback && (
-                          <p className="mt-2 rounded-lg bg-surface px-2.5 py-1.5 text-xs text-ink-600">
-                            Catatan moderator: {item.answer.feedback}
-                          </p>
-                        )}
                       </div>
 
                       <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
@@ -1212,9 +1283,42 @@ function ReviewPanel({
                           </p>
                         )}
                       </div>
+
+                      <div className="space-y-2">
+                        {answers.map((answer) => (
+                          <div
+                            key={answer.id}
+                            className="rounded-xl border border-line bg-surface p-3"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-ink-800">
+                                {answer.participant_name}
+                              </span>
+                              <span className="font-mono text-xs font-semibold text-brand-600">
+                                {answer.score ?? 0}/{answer.max_points}
+                              </span>
+                            </div>
+                            <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-ink-800">
+                              {formatAnswer(item.question?.type, answer.data) ?? (
+                                <span className="text-ink-400">Tidak ada jawaban.</span>
+                              )}
+                            </p>
+                            {answer.feedback && (
+                              <p className="mt-2 rounded-lg bg-white px-2.5 py-1.5 text-xs text-ink-600">
+                                Catatan moderator: {answer.feedback}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                        {answers.length === 0 && (
+                          <p className="rounded-xl border border-line bg-surface px-3 py-4 text-center text-xs text-ink-400">
+                            Tidak ada jawaban anggota (timeout).
+                          </p>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           );

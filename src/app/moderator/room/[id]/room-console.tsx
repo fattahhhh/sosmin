@@ -38,6 +38,7 @@ import { RoomStatusPill, RoundStatusPill, TeamRoundPill } from "@/components/sta
 import { createClient } from "@/lib/supabase/client";
 import { readError } from "@/lib/errors";
 import type {
+  ReviewAnswer,
   ReviewPayload,
   RoomState,
   TeamSummary,
@@ -48,6 +49,35 @@ type Availability = {
   ok: boolean;
   levels: { level: number; ok: boolean; matched?: number; error?: string }[];
 };
+
+function itemAnswers(item: {
+  answers?: ReviewAnswer[];
+  answer?:
+    | {
+        id: string;
+        data: Record<string, unknown>;
+        score: number | null;
+        max_points: number;
+        grading_status: ReviewAnswer["grading_status"];
+        is_correct: boolean | null;
+        feedback: string | null;
+        participant_id?: string;
+        participant_name?: string;
+      }
+    | null;
+}): ReviewAnswer[] {
+  if (item.answers && item.answers.length > 0) return item.answers;
+  if (item.answer) {
+    return [
+      {
+        ...item.answer,
+        participant_id: item.answer.participant_id ?? "",
+        participant_name: item.answer.participant_name ?? "Anggota tim",
+      },
+    ];
+  }
+  return [];
+}
 
 export function RoomConsole({
   initial,
@@ -75,6 +105,9 @@ export function RoomConsole({
   const roundId = round?.id ?? null;
   const roundStatus = round?.status ?? null;
   const serverTime = state.server_time;
+  const hasReviewedTeams = state.teams.some((team) => team.review_opened);
+  const canLoadReview =
+    roundStatus === "review" || roundStatus === "finished" || hasReviewedTeams;
 
   const refresh = useCallback(async () => {
     const supabase = createClient();
@@ -130,7 +163,7 @@ export function RoomConsole({
   }, [roomId, refresh]);
 
   useEffect(() => {
-    if (!roundId || (roundStatus !== "review" && roundStatus !== "finished")) {
+    if (!roundId || !canLoadReview) {
       setReview(null);
       return;
     }
@@ -145,7 +178,7 @@ export function RoomConsole({
     return () => {
       cancelled = true;
     };
-  }, [roundId, roundStatus, serverTime]);
+  }, [roundId, canLoadReview, serverTime]);
 
   useEffect(() => {
     if (!review) return;
@@ -159,12 +192,13 @@ export function RoomConsole({
               ? [{ answer: team.answer }]
               : [];
         for (const item of items) {
-          if (!item.answer) continue;
-          if (!next[item.answer.id]) {
-            next[item.answer.id] = {
-              score: item.answer.score !== null ? String(item.answer.score) : "",
-              feedback: item.answer.feedback ?? "",
-            };
+          for (const answer of itemAnswers(item)) {
+            if (!next[answer.id]) {
+              next[answer.id] = {
+                score: answer.score !== null ? String(answer.score) : "",
+                feedback: answer.feedback ?? "",
+              };
+            }
           }
         }
       }
@@ -270,7 +304,9 @@ export function RoomConsole({
             : [];
       return (
         count +
-        items.filter((item) => item.answer?.grading_status === "pending").length
+        items
+          .flatMap((item) => itemAnswers(item))
+          .filter((answer) => answer.grading_status === "pending").length
       );
     }, 0) ?? 0;
 
@@ -458,12 +494,13 @@ export function RoomConsole({
             />
           )}
 
-          {roundStatus === "review" && (
+          {(roundStatus === "review" || hasReviewedTeams) && (
             <GradingPanel
               review={review}
               scores={scores}
               busy={busy}
               pending={pendingGrading}
+              partial={roundStatus !== "review"}
               onChange={(id, field, value) =>
                 setScores((prev) => ({
                   ...prev,
@@ -516,6 +553,21 @@ export function RoomConsole({
                 "Perwakilan tim diperbarui.",
               )
             }
+            onOpenTeamReview={(teamRoundId) => {
+              if (!roundId) return;
+              if (
+                window.confirm(
+                  "Buka pembahasan untuk tim ini? Tim lain tetap bermain dan bisa melanjutkan gilirannya.",
+                )
+              ) {
+                void run(
+                  `open-team-review-${teamRoundId}`,
+                  "open_review",
+                  { p_round_id: roundId, p_team_round_id: teamRoundId },
+                  "Pembahasan tim dibuka.",
+                );
+              }
+            }}
             onDeleteTeam={(teamId) => {
               if (window.confirm("Hapus tim ini? Tim harus kosong.")) {
                 void run("delete-team", "delete_team", { p_team_id: teamId }, "Tim dihapus.");
@@ -1038,6 +1090,7 @@ function GradingPanel({
   scores,
   busy,
   pending,
+  partial,
   onChange,
   onGrade,
 }: {
@@ -1045,6 +1098,7 @@ function GradingPanel({
   scores: Record<string, { score: string; feedback: string }>;
   busy: string | null;
   pending: number;
+  partial: boolean;
   onChange: (answerId: string, field: "score" | "feedback", value: string) => void;
   onGrade: (answerId: string, max: number) => void;
 }) {
@@ -1074,6 +1128,13 @@ function GradingPanel({
         </span>
       </div>
 
+      {partial && (
+        <p className="mt-1 text-xs leading-relaxed text-ink-500">
+          Pembahasan per tim. Tim yang belum dibuka tetap bermain dan baru bisa
+          dinilai setelah pembahasannya dibuka.
+        </p>
+      )}
+
       <div className="mt-4 space-y-3">
         {review.teams.map((team) => {
           const items =
@@ -1090,14 +1151,22 @@ function GradingPanel({
                     },
                   ]
                 : [];
-          const totalScore = items.reduce(
-            (sum, item) => sum + (item.answer?.score ?? 0),
-            0,
-          );
-          const totalMax = items.reduce(
-            (sum, item) => sum + (item.answer?.max_points ?? item.question?.max_points ?? 0),
-            0,
-          );
+          const memberCount = Math.max(team.member_count ?? 1, 1);
+          const fallbackScore = items.reduce((sum, item) => {
+            const answers = itemAnswers(item);
+            const itemScore = answers.reduce(
+              (total, answer) => total + (answer.score ?? 0),
+              0,
+            );
+            return sum + Math.round(itemScore / memberCount);
+          }, 0);
+          const totalScore = team.score ?? fallbackScore;
+          const totalMax =
+            team.max_points ??
+            items.reduce(
+              (sum, item) => sum + (item.question?.max_points ?? 0),
+              0,
+            );
 
           return (
             <div key={team.team_id} className="rounded-xl border border-line bg-surface p-3.5">
@@ -1107,10 +1176,13 @@ function GradingPanel({
                   {team.level && (
                     <span className="text-xs text-ink-500">Level {team.level}</span>
                   )}
+                  <span className="text-xs text-ink-400">
+                    {team.member_count ?? 0} anggota
+                  </span>
                   <TeamRoundPill status={team.status} />
                 </div>
                 <span className="text-xs text-ink-500">
-                  {totalScore}/{totalMax}
+                  Rata-rata tim {totalScore}/{totalMax}
                 </span>
               </div>
 
@@ -1122,19 +1194,8 @@ function GradingPanel({
                 <div className="mt-3 space-y-2.5">
                   {items.map((item) => {
                     const qType = item.question?.type;
-                    const ansText = !item.answer?.data
-                      ? "—"
-                      : qType === "multiple_choice"
-                        ? `Pilihan ${String(item.answer.data.option_label ?? "-")}`
-                        : qType === "true_false"
-                          ? item.answer.data.value === true
-                            ? "Benar"
-                            : "Salah"
-                          : typeof item.answer.data.text === "string"
-                            ? item.answer.data.text
-                            : JSON.stringify(item.answer.data);
                     const keyData = item.key?.answer_data;
-                    const keyText = !keyData
+                    const keyValue = !keyData
                       ? "—"
                       : qType === "multiple_choice"
                         ? String(keyData.option_label ?? "-")
@@ -1145,83 +1206,88 @@ function GradingPanel({
                           : typeof keyData.sample_answer === "string"
                             ? keyData.sample_answer
                             : "Lihat rubrik";
+                    const answers = itemAnswers(item);
 
                     return (
                       <div
                         key={item.round_question_id}
                         className="rounded-lg border border-line bg-white p-2.5"
                       >
-                        {items.length > 1 && (
-                          <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-ink-600">
-                            <span>Soal #{item.sequence}</span>
-                            <span>
-                              {item.answer
-                                ? `${item.answer.score ?? 0}/${item.answer.max_points}`
-                                : `0/${item.question?.max_points ?? 0}`}
-                            </span>
-                          </div>
-                        )}
-                        {item.answer ? (
-                          <div className="grid gap-2 lg:grid-cols-[1.1fr_0.9fr]">
-                            <div className="rounded-lg border border-line bg-surface p-2.5">
-                              <p className="text-[10px] uppercase tracking-wider text-ink-400">
-                                Jawaban
-                              </p>
-                              <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-ink-800">
-                                {ansText}
-                              </p>
-                              <p className="mt-1.5 text-[10px] text-ink-400">
-                                Kunci: {keyText}
-                              </p>
-                            </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-ink-600">
+                          <span>
+                            {items.length > 1 ? `Soal #${item.sequence} · ` : ""}
+                            {item.question?.text ?? "Soal tim"}
+                          </span>
+                          <span>{item.question?.max_points ?? 0} poin</span>
+                        </div>
+                        <p className="mt-1 text-[10px] text-ink-400">
+                          Kunci: {keyValue}
+                        </p>
 
-                            <div className="flex flex-wrap items-end gap-2">
-                              <div className="w-24">
-                                <label className="label text-[10px]">Nilai</label>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={item.answer.max_points}
-                                  value={scores[item.answer.id]?.score ?? ""}
-                                  onChange={(event) =>
-                                    onChange(item.answer!.id, "score", event.target.value)
-                                  }
-                                  className="input py-1.5 text-sm"
-                                />
+                        <div className="mt-2 space-y-2">
+                          {answers.map((answer) => (
+                            <div
+                              key={answer.id}
+                              className="rounded-lg border border-line bg-surface p-2.5"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-xs font-semibold text-ink-800">
+                                  {answer.participant_name}
+                                </span>
+                                <span className="font-mono text-[11px] text-brand-600">
+                                  {answer.score ?? 0}/{answer.max_points}
+                                </span>
                               </div>
-                              <div className="min-w-[140px] flex-1">
-                                <label className="label text-[10px]">Catatan</label>
-                                <input
-                                  value={scores[item.answer.id]?.feedback ?? ""}
-                                  onChange={(event) =>
-                                    onChange(item.answer!.id, "feedback", event.target.value)
-                                  }
-                                  className="input py-1.5 text-sm"
-                                  placeholder="Opsional"
-                                />
+                              <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-ink-800">
+                                {answerText(qType, answer.data) ?? "—"}
+                              </p>
+                              <div className="mt-2 flex flex-wrap items-end gap-2">
+                                <div className="w-24">
+                                  <label className="label text-[10px]">Nilai</label>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={answer.max_points}
+                                    value={scores[answer.id]?.score ?? ""}
+                                    onChange={(event) =>
+                                      onChange(answer.id, "score", event.target.value)
+                                    }
+                                    className="input py-1.5 text-sm"
+                                  />
+                                </div>
+                                <div className="min-w-[140px] flex-1">
+                                  <label className="label text-[10px]">Catatan</label>
+                                  <input
+                                    value={scores[answer.id]?.feedback ?? ""}
+                                    onChange={(event) =>
+                                      onChange(answer.id, "feedback", event.target.value)
+                                    }
+                                    className="input py-1.5 text-sm"
+                                    placeholder="Opsional"
+                                  />
+                                </div>
+                                <button
+                                  type="button"
+                                  className="btn-primary btn-sm h-[34px]"
+                                  onClick={() => onGrade(answer.id, answer.max_points)}
+                                  disabled={busy !== null}
+                                >
+                                  {busy === `grade-${answer.id}` ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Send className="h-3.5 w-3.5" />
+                                  )}
+                                  Simpan
+                                </button>
                               </div>
-                              <button
-                                type="button"
-                                className="btn-primary btn-sm h-[34px]"
-                                onClick={() =>
-                                  onGrade(item.answer!.id, item.answer!.max_points)
-                                }
-                                disabled={busy !== null}
-                              >
-                                {busy === `grade-${item.answer.id}` ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <Send className="h-3.5 w-3.5" />
-                                )}
-                                Simpan
-                              </button>
                             </div>
-                          </div>
-                        ) : (
-                          <p className="text-xs text-ink-400">
-                            Tidak ada jawaban (timeout). Skor 0 otomatis.
-                          </p>
-                        )}
+                          ))}
+                          {answers.length === 0 && (
+                            <p className="text-xs text-ink-400">
+                              Tidak ada jawaban anggota (timeout). Skor 0 otomatis.
+                            </p>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
@@ -1235,20 +1301,15 @@ function GradingPanel({
   );
 }
 
-function formatAnswerText(team: ReviewPayload["teams"][number]) {
-  const data = team.answer?.data;
-  if (!data) return "—";
-  if (team.question?.type === "multiple_choice") return `Pilihan ${String(data.option_label ?? "-")}`;
-  if (team.question?.type === "true_false") return data.value === true ? "Benar" : "Salah";
-  return typeof data.text === "string" ? data.text : JSON.stringify(data);
-}
-
-function formatKeyText(team: ReviewPayload["teams"][number]) {
-  const data = team.key?.answer_data;
-  if (!data) return "—";
-  if (team.question?.type === "multiple_choice") return String(data.option_label ?? "-");
-  if (team.question?.type === "true_false") return data.value === true ? "Benar" : "Salah";
-  return typeof data.sample_answer === "string" ? data.sample_answer : "Lihat rubrik";
+function answerText(
+  type: string | undefined,
+  data: Record<string, unknown> | null | undefined,
+) {
+  if (!data) return null;
+  if (type === "multiple_choice") return `Pilihan ${String(data.option_label ?? "-")}`;
+  if (type === "true_false") return data.value === true ? "Benar" : "Salah";
+  if (typeof data.text === "string" && data.text.trim()) return data.text;
+  return JSON.stringify(data);
 }
 
 function TeamsPanel({
@@ -1262,6 +1323,7 @@ function TeamsPanel({
   onAssignSubmit,
   onRemoveMember,
   onSetRepresentative,
+  onOpenTeamReview,
   onDeleteTeam,
 }: {
   state: RoomState;
@@ -1274,6 +1336,7 @@ function TeamsPanel({
   onAssignSubmit: (participantId: string) => void;
   onRemoveMember: (teamId: string, participantId: string) => void;
   onSetRepresentative: (teamId: string, participantId: string) => void;
+  onOpenTeamReview: (teamRoundId: string) => void;
   onDeleteTeam: (teamId: string) => void;
 }) {
   const waiting = state.room.status === "waiting";
@@ -1364,9 +1427,11 @@ function TeamsPanel({
             key={team.id}
             team={team}
             waiting={waiting}
+            canOpenReview={state.round?.status === "answering"}
             busy={busy}
             onRemoveMember={onRemoveMember}
             onSetRepresentative={onSetRepresentative}
+            onOpenTeamReview={onOpenTeamReview}
             onDeleteTeam={onDeleteTeam}
           />
         ))}
@@ -1383,18 +1448,27 @@ function TeamsPanel({
 function TeamCard({
   team,
   waiting,
+  canOpenReview,
   busy,
   onRemoveMember,
   onSetRepresentative,
+  onOpenTeamReview,
   onDeleteTeam,
 }: {
   team: TeamSummary;
   waiting: boolean;
+  canOpenReview: boolean;
   busy: string | null;
   onRemoveMember: (teamId: string, participantId: string) => void;
   onSetRepresentative: (teamId: string, participantId: string) => void;
+  onOpenTeamReview: (teamRoundId: string) => void;
   onDeleteTeam: (teamId: string) => void;
 }) {
+  const teamFinished =
+    team.team_round_status === "submitted" ||
+    team.team_round_status === "timeout" ||
+    team.team_round_status === "skipped";
+
   return (
     <div className="rounded-xl border border-line bg-surface p-3">
       <div className="flex items-center justify-between gap-2">
@@ -1440,6 +1514,30 @@ function TeamCard({
             </span>
           )}
         </p>
+      )}
+
+      {team.team_round_id && teamFinished && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <span className="text-[10px] text-ink-500">
+            {team.submitted_members ?? 0}/{team.members} anggota mengirim
+          </span>
+          {team.review_opened ? (
+            <span className="badge border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] text-amber-700">
+              <ClipboardCheck className="h-2.5 w-2.5" /> pembahasan dibuka
+            </span>
+          ) : (
+            canOpenReview && (
+              <button
+                type="button"
+                className="text-[10px] font-semibold text-brand-500 hover:underline"
+                onClick={() => onOpenTeamReview(team.team_round_id!)}
+                disabled={busy !== null}
+              >
+                Buka pembahasan tim
+              </button>
+            )
+          )}
+        </div>
       )}
 
       <ul className="mt-2 space-y-1.5">

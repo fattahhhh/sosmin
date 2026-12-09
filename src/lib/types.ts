@@ -39,6 +39,8 @@ export type TeamSummary = {
   selected_level?: number | null;
   turn_order?: number | null;
   is_active_turn?: boolean | null;
+  submitted_members?: number;
+  review_opened?: boolean;
 };
 
 export type RoomState = {
@@ -72,6 +74,10 @@ export type RoomState = {
     team_round_status: TeamRoundStatus | null;
     has_question: boolean;
     has_submitted: boolean;
+    team_submitted_members?: number;
+    team_member_total?: number;
+    team_all_submitted?: boolean;
+    team_review_opened?: boolean;
     active_team_round_id?: string | null;
     active_team_id?: string | null;
     active_team_name?: string | null;
@@ -118,6 +124,18 @@ export type QuestionPayload = {
   ends_at: string | null;
 };
 
+export type ReviewAnswer = {
+  id: string;
+  participant_id: string;
+  participant_name: string;
+  data: Record<string, unknown>;
+  score: number | null;
+  max_points: number;
+  grading_status: GradingStatus;
+  is_correct: boolean | null;
+  feedback: string | null;
+};
+
 export type ReviewItem = {
   sequence: number;
   round_question_id: string;
@@ -128,6 +146,7 @@ export type ReviewItem = {
     max_points: number;
     options: QuestionOption[];
   } | null;
+  answers?: ReviewAnswer[];
   answer: {
     id: string;
     data: Record<string, unknown>;
@@ -151,6 +170,10 @@ export type ReviewTeam = {
   team_name: string;
   level: number | null;
   status: TeamRoundStatus;
+  member_count?: number;
+  score?: number | null;
+  max_points?: number | null;
+  review_opened?: boolean;
   question: ReviewItem["question"];
   answer: ReviewItem["answer"];
   key: ReviewItem["key"];

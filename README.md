@@ -17,7 +17,8 @@ Stack: **Next.js 16 (App Router) · TypeScript · Tailwind CSS v4 · Supabase
 -   Distribusi soal memakai **maximum bipartite matching** per level:
     soal unik antartim, tidak mengulang soal yang pernah diterima tim.
 -   Timer berbasis server, bisa dijeda/dilanjutkan tanpa kehilangan waktu.
--   Hanya perwakilan yang dapat mengirim jawaban; submit ganda ditolak.
+-   Semua anggota tim dapat mengirim jawaban masing-masing untuk soal yang
+    sama; satu jawaban per anggota per soal, skor tim adalah rata-rata anggota.
 -   Pilihan ganda & benar/salah dinilai otomatis; esai/studi kasus manual.
 -   Pembahasan menampilkan kunci, penjelasan, sumber, dan rubrik.
 -   Leaderboard dihitung di database, bukan di browser.
@@ -154,9 +155,14 @@ npm start
 4.  Di konsol room, tempatkan setiap peserta ke tim dan pilih perwakilan.
 5.  **Mulai ronde** → peserta memilih level.
 6.  **Buka pengerjaan** → moderator membuka giliran tim pertama; timer berjalan
-    untuk tim itu saja. Setelah jawaban terkirim (atau waktu habis), tekan
-    **Buka giliran berikutnya** sampai semua tim mendapat giliran.
+    untuk tim itu saja. **Semua anggota tim menjawab soal yang sama secara
+    masing-masing**; giliran selesai setelah semua anggota mengirim atau waktu
+    habis, lalu tekan **Buka giliran berikutnya** sampai semua tim mendapat
+    giliran.
 7.  **Buka pembahasan** → nilai esai/studi kasus, lihat kunci & penjelasan.
+    Moderator juga bisa membuka pembahasan **satu tim** lewat tombol
+    **Buka pembahasan tim** di kartu tim; tim lain tetap bermain sampai
+    pembahasan seluruh ronde dibuka. Nilai tim adalah rata-rata nilai anggota.
 8.  **Tutup ronde** → ulangi ronde berikutnya.
 9.  **Akhiri room** → podium dan klasemen akhir.
 
@@ -196,7 +202,8 @@ scripts/seed-staff.mjs           seed Super Admin
 -   Kunci jawaban, penjelasan, rubrik, dan catatan penilaian berada di
     `question_answer_keys` **tanpa policy SELECT**. Peserta hanya menerima
     soal lewat RPC `get_my_question`; kunci baru terbuka lewat
-    `get_review_round` saat ronde `review`.
+    `get_review_round` saat ronde `review` atau saat moderator membuka
+    pembahasan tim tersebut.
 -   Hash token sesi peserta berada di `participant_sessions` (tanpa policy),
     sehingga tabel `participants` aman dipublikasikan ke Realtime.
 -   Semua mutasi lewat RPC `SECURITY DEFINER` yang memvalidasi peran,
@@ -205,7 +212,9 @@ scripts/seed-staff.mjs           seed Super Admin
 -   `round_questions` + `team_question_history` mencegah soal duplikat
     antartim dan pengulangan soal untuk tim yang sama.
 -   Skor dihitung ulang di database setelah submit/penilaian; browser tidak
-    pernah menjadi sumber kebenaran.
+    pernah menjadi sumber kebenaran. Satu peserta hanya bisa mengirim satu
+    jawaban per soal per ronde (unique index), dan skor tim adalah rata-rata
+    seluruh anggota sehingga adil untuk tim dengan jumlah anggota berbeda.
 -   Server Action admin memakai service role dan memeriksa `super_admin`.
 
 ---
@@ -214,7 +223,7 @@ scripts/seed-staff.mjs           seed Super Admin
 
 | Operasi | RPC |
 |---------|-----|
-| Buat room | `create_room(name, max_teams, duration)` |
+| Buat room | `create_room(name, max_teams, duration, questions_per_round)` |
 | Gabung peserta | `join_room(code, display_name, session_token)` |
 | Buat/atur tim | `create_team`, `assign_team`, `set_representative` |
 | Mulai ronde | `start_round(room_id)` |
@@ -222,8 +231,9 @@ scripts/seed-staff.mjs           seed Super Admin
 | Buka pengerjaan (giliran pertama) | `start_answering(round_id, force)` |
 | Buka giliran berikutnya | `open_turn(round_id)` |
 | Lewati giliran aktif | `skip_turn(round_id)` |
-| Kirim jawaban | `submit_answer(team_round_id, answer_data)` |
-| Buka review | `open_review(round_id)` |
+| Kirim jawaban (per anggota) | `submit_answer(team_round_id, answer_data)` |
+| Buka review seluruh ronde | `open_review(round_id)` |
+| Buka pembahasan satu tim | `open_review(round_id, team_round_id)` |
 | Nilai manual | `grade_answer(answer_id, score, feedback)` |
 | Tutup ronde/room | `finish_round`, `finish_room` |
 | State klien | `get_room_state(room_code)` |
@@ -253,6 +263,11 @@ tanda hubung agar mudah dibaca.
 
 -   Setiap tim mendapat giliran berurutan; hanya satu tim yang bisa menjawab
     pada satu waktu (`rounds.active_team_round_id`).
+-   Semua anggota tim mengirim jawaban sendiri-sendiri; skor tim adalah
+    rata-rata anggota (anggota yang tidak sempat menjawab dihitung 0), jadi
+    maksimum poin tetap sebanding walau jumlah anggota tim berbeda.
+-   Pembahasan bisa dibuka per tim di tengah ronde; tim lain tetap bermain
+    sampai moderator membuka pembahasan seluruh ronde.
 -   Satu nilai total per jawaban esai/studi kasus (rincian rubrik belum
     dipecah per kriteria).
 -   Belum ada organisasi multi-tenant, unduhan laporan, atau mode offline.

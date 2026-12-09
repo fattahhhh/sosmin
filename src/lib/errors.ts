@@ -14,7 +14,7 @@ const MESSAGES: Record<string, string> = {
   ROUND_TIME_UP: "Waktu pengerjaan sudah habis.",
   NOT_TEAM_MEMBER: "Anda bukan anggota tim ini.",
   NOT_REPRESENTATIVE: "Hanya perwakilan tim yang dapat mengirim jawaban.",
-  ALREADY_SUBMITTED: "Jawaban untuk ronde ini sudah dikirim.",
+  ALREADY_SUBMITTED: "Kamu sudah mengirim jawaban untuk giliran ini.",
   INSUFFICIENT_QUESTIONS:
     "Bank soal untuk level tersebut tidak cukup. Tambahkan soal atau ubah pilihan level.",
   INVALID_LEVEL: "Level harus bernilai 1 sampai 4.",
